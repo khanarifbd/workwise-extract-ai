@@ -57,6 +57,7 @@ import ResetPassword from "./pages/ResetPassword";
 import NotFound from "./pages/NotFound";
 import { AdminRoute } from "./components/AdminRoute";
 import { LastRouteRestorer } from "./components/LastRouteRestorer";
+import { NewVersionNotice } from "./components/NewVersionNotice";
 
 // Lazy load heavy pages. Never force-refresh the whole app: a reload loses the
 // team's current job/sign-off/upload state and is more disruptive than showing
@@ -137,6 +138,7 @@ const App = () => (
     <TooltipProvider>
       <Toaster />
       <Sonner />
+      <NewVersionNotice />
       <HashRouter>
         <LastRouteRestorer />
         <CommandBarMount />
