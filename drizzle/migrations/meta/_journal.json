@@ -64,6 +64,20 @@
       "when": 1797890772516,
       "tag": "0008_eod_report_template_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797893473955,
+      "tag": "0009_eod_analyses",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797893538874,
+      "tag": "0010_eod_analyses_policy_tidy",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] EOD template and Genie report split into clearly separate sections, each job its own numbered box (needs publishing)
+- [x] Analyse button in EOD REPORTS: EOD Analyst persona, choose teams and reports, analysis kept to read (needs publishing)
+
 - [x] Add guided EOD job fields and Outstanding works; phone-to-Genie sending, reload, update, search and mark-as-read tested; examples captured (needs publishing).
 
 - [x] Basildon Genie fails to appear (stuck loading spinner on a deleted roadmap link)

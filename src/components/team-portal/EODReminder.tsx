@@ -64,11 +64,26 @@ const readJson = <T,>(key: string): T | null => {
   }
 };
 
-const FieldLabel = ({ step, children, hint }: { step: number; children: React.ReactNode; hint?: string }) => (
-  <div className="mb-2 flex items-baseline gap-2">
-    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">{step}</span>
-    <span className="text-sm font-semibold text-foreground">{children}</span>
-    {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+/** One numbered part of the form: a dark title band, then its fields, so each part stands apart. */
+const FormSection = ({ step, title, hint, children }: { step: number; title: string; hint?: string; children: React.ReactNode }) => (
+  <section aria-label={title} className="overflow-hidden rounded-xl border border-border bg-background shadow-md">
+    <div className="flex items-center gap-2.5 bg-foreground px-3 py-2.5 text-background">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{step}</span>
+      <h3 className="min-w-0 flex-1 text-sm font-bold uppercase tracking-wide">{title}</h3>
+      {hint && <span className="shrink-0 text-xs font-medium opacity-75">{hint}</span>}
+    </div>
+    <div className="p-3">{children}</div>
+  </section>
+);
+
+/** One guided question inside a job, divided from the next by a line. */
+const JobField = ({ label, hint, htmlFor, children }: { label: string; hint: string; htmlFor?: string; children: React.ReactNode }) => (
+  <div className="px-3 py-3">
+    {htmlFor
+      ? <label htmlFor={htmlFor} className="block text-sm font-bold text-foreground">{label}</label>
+      : <p className="text-sm font-bold text-foreground">{label}</p>}
+    <p className="mb-2 text-xs text-muted-foreground">{hint}</p>
+    {children}
   </div>
 );
 
@@ -366,9 +381,9 @@ export const EODReminder = ({
           ) : (
             /* ── The form ── */
             <>
-              <div className="flex-1 overflow-y-auto">
-                <div className="mx-auto max-w-xl space-y-3 p-3">
-                  <section className="rounded-xl border border-border bg-background p-3 shadow-sm">
+              <div className="flex-1 overflow-y-auto bg-muted/50">
+                <div className="mx-auto max-w-xl space-y-5 p-3 pb-6">
+                  <FormSection step={1} title="Your details">
                     <div className="grid gap-3">
                       <div>
                         <label htmlFor="eod-operative" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Operative name</label>
@@ -389,14 +404,14 @@ export const EODReminder = ({
                         </p>
                       </div>
                     </div>
-                  </section>
+                  </FormSection>
 
-                  <section className="rounded-xl border border-border bg-background p-3 shadow-sm">
-                    <FieldLabel step={1} hint={draft.jobNotes.length > 0 ? `${draft.jobNotes.length} added` : undefined}>Jobs today</FieldLabel>
-                    <div className="space-y-2">
-                      {draft.jobNotes.map((j) => (
-                        <div key={j.key} className="rounded-lg border border-border bg-muted/30 p-2.5">
-                          <div className="mb-2 flex items-start gap-2">
+                  <FormSection step={2} title="Jobs today" hint={draft.jobNotes.length > 0 ? `${draft.jobNotes.length} added` : undefined}>
+                    <div className="space-y-4">
+                      {draft.jobNotes.map((j, index) => (
+                        <article key={j.key} aria-label={`Job ${index + 1}`} className="overflow-hidden rounded-xl border-2 border-primary/50 bg-background shadow-sm">
+                          <div className="flex items-center gap-2 border-b-2 border-primary/50 bg-primary/10 py-2 pl-2.5 pr-1">
+                            <span className="shrink-0 rounded-md bg-primary px-2 py-1 text-xs font-extrabold uppercase tracking-wide text-primary-foreground">Job {index + 1}</span>
                             <div className="min-w-0 flex-1">
                               {j.jobId ? (
                                 <>
@@ -411,7 +426,7 @@ export const EODReminder = ({
                                   placeholder="Job number or address"
                                   maxLength={300}
                                   aria-label="Job number or address"
-                                  className="h-11 text-base font-semibold"
+                                  className="h-11 bg-background text-base font-semibold"
                                 />
                               )}
                             </div>
@@ -424,53 +439,55 @@ export const EODReminder = ({
                               <Trash2 className="h-4 w-4" />
                             </button>
                           </div>
-                          <label htmlFor={`eod-description-${j.key}`} className="mb-1 block text-sm font-semibold">Description</label>
-                          <p className="mb-1 text-xs text-muted-foreground">What was this job about?</p>
-                          <Textarea
-                            id={`eod-description-${j.key}`}
-                            value={j.description || ''}
-                            onChange={(e) => setJob(j.key, { description: e.target.value })}
-                            placeholder="e.g. Replace the entrance fire door"
-                            maxLength={4000}
-                            className="mb-3 min-h-[72px] bg-background text-base"
-                          />
-                          <p className="mb-1 text-sm font-semibold">Status</p>
-                          <p className="mb-1 text-xs text-muted-foreground">Is this job finished or still open?</p>
-                          <div className="mb-3 flex gap-2" role="group" aria-label={`Status for ${eodJobTitle(j)}`}>
-                            {statusChip(j, 'finished', 'Finished', 'border-emerald-600 bg-emerald-600 text-white')}
-                            {statusChip(j, 'not_finished', 'Not finished', 'border-amber-500 bg-amber-500 text-white')}
+                          <div className="divide-y divide-border">
+                            <JobField label="Description" hint="What was this job about?" htmlFor={`eod-description-${j.key}`}>
+                              <Textarea
+                                id={`eod-description-${j.key}`}
+                                value={j.description || ''}
+                                onChange={(e) => setJob(j.key, { description: e.target.value })}
+                                placeholder="e.g. Replace the entrance fire door"
+                                maxLength={4000}
+                                className="min-h-[72px] bg-background text-base"
+                              />
+                            </JobField>
+                            <JobField label="Status" hint="Is this job finished or still open?">
+                              <div className="flex gap-2" role="group" aria-label={`Status for ${eodJobTitle(j)}`}>
+                                {statusChip(j, 'finished', 'Finished', 'border-emerald-600 bg-emerald-600 text-white')}
+                                {statusChip(j, 'not_finished', 'Not finished', 'border-amber-500 bg-amber-500 text-white')}
+                              </div>
+                            </JobField>
+                            <JobField label="Work carried out" hint="Briefly say what you did today." htmlFor={`eod-note-${j.key}`}>
+                              <Textarea
+                                id={`eod-note-${j.key}`}
+                                value={j.note}
+                                onChange={(e) => setJob(j.key, { note: e.target.value })}
+                                placeholder="e.g. Hung the door and fitted the closer"
+                                maxLength={4000}
+                                className="min-h-[72px] bg-background text-base"
+                              />
+                            </JobField>
+                            <JobField label="Next step" hint="What needs to happen next, and who needs to help?" htmlFor={`eod-next-${j.key}`}>
+                              <Textarea
+                                id={`eod-next-${j.key}`}
+                                value={j.nextStep || ''}
+                                onChange={(e) => setJob(j.key, { nextStep: e.target.value })}
+                                placeholder="e.g. Return tomorrow once the seals arrive"
+                                maxLength={4000}
+                                className="min-h-[72px] bg-background text-base"
+                              />
+                            </JobField>
+                            <JobField label="Outstanding works" hint="List any work still to be completed. Leave blank if none." htmlFor={`eod-outstanding-${j.key}`}>
+                              <Textarea
+                                id={`eod-outstanding-${j.key}`}
+                                value={j.outstandingWorks || ''}
+                                onChange={(e) => setJob(j.key, { outstandingWorks: e.target.value })}
+                                placeholder="e.g. Fit intumescent seals and complete final checks"
+                                maxLength={4000}
+                                className="min-h-[72px] bg-background text-base"
+                              />
+                            </JobField>
                           </div>
-                          <label htmlFor={`eod-note-${j.key}`} className="mb-1 block text-sm font-semibold">Work carried out</label>
-                          <p className="mb-1 text-xs text-muted-foreground">Briefly say what you did today.</p>
-                          <Textarea
-                            id={`eod-note-${j.key}`}
-                            value={j.note}
-                            onChange={(e) => setJob(j.key, { note: e.target.value })}
-                            placeholder="e.g. Hung the door and fitted the closer"
-                            maxLength={4000}
-                            className="mb-3 min-h-[72px] bg-background text-base"
-                          />
-                          <label htmlFor={`eod-next-${j.key}`} className="mb-1 block text-sm font-semibold">Next step</label>
-                          <p className="mb-1 text-xs text-muted-foreground">What needs to happen next, and who needs to help?</p>
-                          <Textarea
-                            id={`eod-next-${j.key}`}
-                            value={j.nextStep || ''}
-                            onChange={(e) => setJob(j.key, { nextStep: e.target.value })}
-                            placeholder="e.g. Return tomorrow once the seals arrive"
-                            maxLength={4000}
-                            className="mb-3 min-h-[72px] bg-background text-base"
-                          />
-                          <label htmlFor={`eod-outstanding-${j.key}`} className="mb-1 block text-sm font-semibold">Outstanding works</label>
-                          <p className="mb-1 text-xs text-muted-foreground">List any work still to be completed. Leave blank if none.</p>
-                          <Textarea
-                            id={`eod-outstanding-${j.key}`}
-                            value={j.outstandingWorks || ''}
-                            onChange={(e) => setJob(j.key, { outstandingWorks: e.target.value })}
-                            placeholder="e.g. Fit intumescent seals and complete final checks"
-                            maxLength={4000}
-                            className="min-h-[72px] bg-background text-base"
-                          />
-                        </div>
+                        </article>
                       ))}
                       <button
                         type="button"
@@ -481,10 +498,9 @@ export const EODReminder = ({
                         {draft.jobNotes.length === 0 ? 'Add a job' : 'Add another job'}
                       </button>
                     </div>
-                  </section>
+                  </FormSection>
 
-                  <section className="rounded-xl border border-border bg-background p-3 shadow-sm">
-                    <FieldLabel step={2}>General notes about the day</FieldLabel>
+                  <FormSection step={3} title="General notes about the day">
                     <Textarea
                       value={draft.generalNotes}
                       onChange={(e) => set({ generalNotes: e.target.value })}
@@ -493,10 +509,9 @@ export const EODReminder = ({
                       maxLength={8000}
                       className="min-h-[96px] text-base"
                     />
-                  </section>
+                  </FormSection>
 
-                  <section className="rounded-xl border border-border bg-background p-3 shadow-sm">
-                    <FieldLabel step={3} hint="optional">Ideas on increasing productivity</FieldLabel>
+                  <FormSection step={4} title="Ideas on increasing productivity" hint="optional">
                     <Textarea
                       value={draft.productivityIdeas}
                       onChange={(e) => set({ productivityIdeas: e.target.value })}
@@ -505,10 +520,9 @@ export const EODReminder = ({
                       maxLength={8000}
                       className="min-h-[72px] text-base"
                     />
-                  </section>
+                  </FormSection>
 
-                  <section className="rounded-xl border border-border bg-background p-3 shadow-sm">
-                    <FieldLabel step={4}>Signed off by team member</FieldLabel>
+                  <FormSection step={5} title="Signed off by team member">
                     {signed ? (
                       <div className="flex min-h-12 items-center gap-2 rounded-lg border border-emerald-500/60 bg-emerald-50 px-3 py-2 dark:bg-emerald-900/20">
                         <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
@@ -531,7 +545,7 @@ export const EODReminder = ({
                         <span className="truncate">Sign off as {draft.operativeName.trim() || 'your name'}</span>
                       </Button>
                     )}
-                  </section>
+                  </FormSection>
 
                   {showProblems && problems.length > 0 && (
                     <ul id="eod-problems" role="alert" className="space-y-1 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm font-medium text-destructive">

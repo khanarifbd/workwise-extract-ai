@@ -2,12 +2,15 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { Check, ChevronDown, ChevronRight, ClipboardList, Lightbulb, Loader2, PenLine, RefreshCw, Search, StickyNote, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, ClipboardList, Lightbulb, Loader2, PenLine, RefreshCw, Search, Sparkles, StickyNote, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { setEodRead, useEodReports, useEodTeams } from '@/hooks/useEodReports';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
+import { EodAnalyseDialog } from '@/components/eod/EodAnalyseDialog';
+import { EodAnalysesList } from '@/components/eod/EodAnalysesList';
 import { catalogueEod, eodCounts, eodDate, eodDayLabel, eodJobTitle, eodMatches, type EodReport } from '@/lib/eodReport';
 
 const todayStrGMT = () => new Date().toISOString().slice(0, 10);
@@ -17,14 +20,15 @@ const relativeDay = (day: string, today: string) => {
   return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : null;
 };
 
+/** One clearly bounded part of a report: a titled band, then its content. */
 const Section = ({ icon: Icon, title, children }: { icon: typeof StickyNote; title: string; children: React.ReactNode }) => (
-  <div>
-    <h4 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-      <Icon className="h-3.5 w-3.5" />
+  <section className="overflow-hidden rounded-lg border border-border bg-background">
+    <h4 className="flex items-center gap-2 border-b border-border bg-muted px-3 py-2 text-xs font-bold uppercase tracking-wider text-foreground">
+      <Icon className="h-4 w-4 text-primary" />
       {title}
     </h4>
-    {children}
-  </div>
+    <div className="p-3">{children}</div>
+  </section>
 );
 
 const ReportRow = ({ report, open, onToggle, onRead }: {
@@ -71,16 +75,25 @@ const ReportRow = ({ report, open, onToggle, onRead }: {
         <div className="space-y-4 px-4 pb-4 pt-1 pl-[3.25rem] sm:pl-[4.25rem]">
           {jobs.length > 0 && (
             <Section icon={ClipboardList} title={`Jobs (${jobs.length})`}>
-              <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-background">
+              <ol className="space-y-3">
                 {jobs.map((j, i) => (
-                  <li key={i} className="px-3 py-2">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="text-sm font-semibold text-foreground">{eodJobTitle(j)}</span>
+                  <li
+                    key={i}
+                    className={cn(
+                      'overflow-hidden rounded-md border border-border border-l-4',
+                      j.status === 'finished' ? 'border-l-emerald-500' : j.status === 'not_finished' ? 'border-l-amber-500' : 'border-l-slate-400',
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-muted/50 px-3 py-2">
+                      <span className="rounded bg-foreground px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-background">Job {i + 1}</span>
+                      <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
+                        {eodJobTitle(j)}
+                        {j.address && <span className="block text-xs font-normal text-muted-foreground">{j.address}</span>}
+                      </span>
                       {j.status === 'finished' && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">Finished</span>}
                       {j.status === 'not_finished' && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">Not finished</span>}
                     </div>
-                    {j.address && <p className="text-xs text-muted-foreground">{j.address}</p>}
-                    <dl className="mt-2 space-y-2 text-sm">
+                    <dl className="divide-y divide-border/60 px-3 text-sm">
                       {[
                         ['Description', j.description],
                         ['Status', j.status === 'finished' ? 'Finished' : j.status === 'not_finished' ? 'Not finished' : 'Not specified'],
@@ -88,7 +101,7 @@ const ReportRow = ({ report, open, onToggle, onRead }: {
                         ['Next step', j.nextStep],
                         ['Outstanding works', j.outstandingWorks],
                       ].map(([title, text]) => text ? (
-                        <div key={title}>
+                        <div key={title} className="grid gap-0.5 py-2 sm:grid-cols-[9rem_1fr] sm:gap-3">
                           <dt className="text-xs font-semibold text-muted-foreground">{title}</dt>
                           <dd className="whitespace-pre-wrap leading-relaxed text-foreground/90">{text}</dd>
                         </div>
@@ -96,7 +109,7 @@ const ReportRow = ({ report, open, onToggle, onRead }: {
                     </dl>
                   </li>
                 ))}
-              </ul>
+              </ol>
             </Section>
           )}
 
@@ -108,15 +121,15 @@ const ReportRow = ({ report, open, onToggle, onRead }: {
 
           {report.productivity_ideas && (
             <Section icon={Lightbulb} title="Ideas on increasing productivity">
-              <p className="whitespace-pre-wrap rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-foreground/90 dark:bg-amber-900/15">
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
                 {report.productivity_ideas}
               </p>
             </Section>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <PenLine className="h-3.5 w-3.5" />
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2.5">
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <PenLine className="h-4 w-4 text-primary" />
               Signed off by <span className="font-semibold text-foreground">{report.signed_off_by || operative}</span>
               · sent {format(new Date(report.submitted_at), 'HH:mm')}
               {report.read_at && <> · read {format(new Date(report.read_at), 'd MMM HH:mm')}</>}
@@ -147,13 +160,20 @@ export const EODReportsPanel = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const search = searchParams.get('eodSearch') || '';
   const unreadOnly = searchParams.get('eodUnread') === '1';
-  const setParam = (key: string, value: string | null) =>
+  const view = searchParams.get('eodView') === 'analysis' ? 'analysis' : 'reports';
+  const openAnalysis = searchParams.get('eodAnalysis');
+  const { canEdit } = useAdminAuth();
+  const [analysing, setAnalysing] = useState(false);
+  const setParams = (changes: Record<string, string | null>) =>
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      if (value) next.set(key, value);
-      else next.delete(key);
+      for (const [key, value] of Object.entries(changes)) {
+        if (value) next.set(key, value);
+        else next.delete(key);
+      }
       return next;
     }, { replace: true });
+  const setParam = (key: string, value: string | null) => setParams({ [key]: value });
 
   const { reports, isLoading, error, hasOlder, loadOlder, isLoadingOlder, refresh, isRefreshing, loadedFrom } = useEodReports();
   const { data: teams = [] } = useEodTeams();
@@ -205,6 +225,27 @@ export const EODReportsPanel = () => {
             {unreadTotal > 0 ? `${unreadTotal} not read yet` : 'All read'} · sent by the teams from their phones
           </p>
         </div>
+        <div className="flex rounded-md border border-border p-0.5" role="group" aria-label="What to show">
+          {(['reports', 'analysis'] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => setParams({ eodView: v === 'analysis' ? 'analysis' : null })}
+              className={cn('rounded px-3 py-1 text-sm font-medium transition-colors', view === v ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground')}
+            >
+              {v === 'reports' ? 'Reports' : 'Analysis'}
+            </button>
+          ))}
+        </div>
+        {canEdit && (
+          <Button size="sm" className="gap-1.5" onClick={() => setAnalysing(true)}>
+            <Sparkles className="h-4 w-4" />
+            Analyse
+          </Button>
+        )}
+        {view === 'reports' && (
+        <>
         <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -231,8 +272,21 @@ export const EODReportsPanel = () => {
         <Button size="sm" variant="outline" onClick={() => refresh()} disabled={isRefreshing} aria-label="Refresh reports">
           {isRefreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
         </Button>
+        </>
+        )}
       </div>
 
+      {view === 'analysis' ? (
+        <div className="p-4">
+          <EodAnalysesList
+            openId={openAnalysis}
+            onOpenChange={(id) => setParams({ eodAnalysis: id })}
+            canRun={canEdit}
+            onAnalyse={() => setAnalysing(true)}
+          />
+        </div>
+      ) : (
+      <>
       {/* Today at a glance */}
       {teams.length > 0 && (
         <div className="border-b border-border bg-muted/30 px-4 py-2.5">
@@ -348,6 +402,16 @@ export const EODReportsPanel = () => {
           </div>
         )}
       </div>
+      </>
+      )}
+
+      {analysing && (
+        <EodAnalyseDialog
+          open
+          onOpenChange={setAnalysing}
+          onStarted={(id) => setParams({ eodView: 'analysis', eodAnalysis: id })}
+        />
+      )}
     </div>
   );
 };

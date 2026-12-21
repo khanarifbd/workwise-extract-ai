@@ -334,6 +334,58 @@ export type Database = {
           },
         ]
       }
+      eod_analyses: {
+        Row: {
+          completed_at: string | null
+          content: Json | null
+          contract: string
+          created_at: string
+          date_from: string | null
+          date_to: string | null
+          error: string | null
+          id: string
+          report_count: number
+          report_ids: string[]
+          requested_by: string | null
+          status: string
+          team_names: string[]
+          title: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          completed_at?: string | null
+          content?: Json | null
+          contract: string
+          created_at?: string
+          date_from?: string | null
+          date_to?: string | null
+          error?: string | null
+          id?: string
+          report_count?: number
+          report_ids?: string[]
+          requested_by?: string | null
+          status?: string
+          team_names?: string[]
+          title?: string | null
+        }
+        Update: {
+          completed_at?: string | null
+          content?: Json | null
+          contract?: string
+          created_at?: string
+          date_from?: string | null
+          date_to?: string | null
+          error?: string | null
+          id?: string
+          report_count?: number
+          report_ids?: string[]
+          requested_by?: string | null
+          status?: string
+          team_names?: string[]
+          title?: string | null
+        }
+        Relationships: []
+      }
       eod_reports: {
         Row: {
           contract: string
