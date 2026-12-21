@@ -11,3 +11,5 @@
 - [x] Uploaded list shown in the same order as the file
 - [x] Undo an upload, and move an upload or ticked jobs to any existing folder (category and month)
 - [x] Bulk assign: tick jobs, one button lists all teams
+- [x] Open tabs show an "Update now" bar when a newer version has been published (needs publishing)
+- [ ] Email alerts to the assigned team for new assignments and bulk assignment results: waiting on the user to set up the email sender domain
