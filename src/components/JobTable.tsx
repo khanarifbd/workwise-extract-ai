@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, forwardRef, useCallback } from 'react';
+import { useState, useMemo, useEffect, forwardRef, useCallback, Fragment } from 'react';
 import { BulkTeamAssignModal } from './BulkTeamAssignModal';
 import { Job, JobStatus, FanInfo, RoofingInfo, FlooringInfo, FireDoorInfo, Team } from '@/types/job';
 import { InsulationInfo } from '@/types/insulation';
@@ -36,7 +36,8 @@ import {
   Award,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { groupSubJobs, flattenSubJobs } from '@/lib/subJobs';
+import { groupSubJobs, summariseSubJobs } from '@/lib/subJobs';
+import { SubJobPanel } from './SubJobPanel';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -161,6 +162,7 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
   const [showTransferModal, setShowTransferModal] = useState<Job | null>(null);
   const [showJobDetails, setShowJobDetailsState] = useState<Job | null>(null);
   const [jobDetailsTab, setJobDetailsTab] = useState<JobDetailsTab>('details');
+  const [panelTeamJob, setPanelTeamJob] = useState<Job | null>(null);
   const setShowJobDetails = (job: Job | null, tab: JobDetailsTab = 'details') => {
     setJobDetailsTab(tab);
     setShowJobDetailsState(job);
@@ -228,8 +230,8 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
     });
   }, [jobs]);
   
-  // Sub-jobs sit under their main job: only main jobs count towards a page,
-  // and a main job's sub-jobs are drawn straight after it while it is open.
+  // Sub-jobs sit under their main job: only main jobs are rows of the table,
+  // and a main job's sub-jobs are listed in a compact panel under it while it is open.
   const { topLevel: topLevelJobs, childrenOf: subJobsOf } = useMemo(() => groupSubJobs(sortedJobs), [sortedJobs]);
   const expandedStorageKey = `genie_subjobs_open_${currentCategoryId || 'all'}`;
   const [expandedParents, setExpandedParents] = useState<Set<string>>(() => {
@@ -280,12 +282,8 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
   const totalPages = Math.ceil(topLevelJobs.length / ROWS_PER_PAGE);
   const paginatedJobs = useMemo(() => {
     const start = currentPage * ROWS_PER_PAGE;
-    return flattenSubJobs(
-      topLevelJobs.slice(start, start + ROWS_PER_PAGE),
-      subJobsOf,
-      (id) => isSearching || expandedParents.has(id),
-    );
-  }, [topLevelJobs, subJobsOf, currentPage, expandedParents, isSearching]);
+    return topLevelJobs.slice(start, start + ROWS_PER_PAGE);
+  }, [topLevelJobs, currentPage]);
   
   // Reset page when jobs change
   useEffect(() => {
@@ -1046,7 +1044,8 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
               const isCompleted = job.status === 'complete' || job.isCompleted || job.progress === 100;
               const isDuplicate = duplicateJobIds.has(job.id);
               const rowSubJobs = subJobsOf.get(job.id) || [];
-              const isSubJobRow = !!job.parentJobId && !topLevelJobs.includes(job);
+              // only reached when the main job is not in this list (a tab or filter hid it)
+              const isSubJobRow = !!job.parentJobId;
               const isParentOpen = isSearching || expandedParents.has(job.id);
               
               // Determine next action for row coloring
@@ -1106,8 +1105,8 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
               };
               
               return (
+                <Fragment key={job.id}>
                 <tr 
-                  key={job.id} 
                   className={cn(
                     "transition-colors cursor-pointer relative",
                     getActionRowClass(),
@@ -1213,12 +1212,12 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
                               type="button"
                               aria-expanded={isParentOpen}
                               onClick={() => toggleParent(job.id)}
-                              className="inline-flex items-center gap-1 rounded-md border border-amber-600/40 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50"
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-amber-600/40 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50"
                             >
                               {isParentOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
                               {rowSubJobs.length} {subJobLabel}{rowSubJobs.length === 1 ? '' : 's'}
                               <span className="font-normal opacity-80">
-                                · {rowSubJobs.filter(c => c.status === 'complete' || c.isCompleted).length} done
+                                · {summariseSubJobs(rowSubJobs).done} done
                               </span>
                             </button>
                           )}
@@ -1905,6 +1904,34 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
                     </td>
                   )}
                 </tr>
+                {rowSubJobs.length > 0 && isParentOpen && (
+                  <tr className="hover:bg-transparent">
+                    <td colSpan={40} className="p-0">
+                      <SubJobPanel
+                        parent={job}
+                        subJobs={rowSubJobs}
+                        label={subJobLabel}
+                        readOnly={readOnly}
+                        searchTerm={searchTerm}
+                        selectedIds={selectedJobs}
+                        onToggleSelect={toggleJobSelection}
+                        onSelectMany={(ids, selected) => setSelectedJobs(prev => {
+                          const next = new Set(prev);
+                          ids.forEach(id => selected ? next.add(id) : next.delete(id));
+                          return next;
+                        })}
+                        onOpen={(door, tab) => setShowJobDetails(door, tab)}
+                        onAssignTeam={(door) => setPanelTeamJob(door)}
+                        getTeamColor={getTeamColor}
+                        onBookedDateChange={(door, date) => handleBookedDateChange(door.id, date)}
+                        onBookingNotesChange={(door, notes) => onUpdateJob({ ...door, bookingNotes: notes })}
+                        onAdd={allowSubJobs && onAddSubJob ? () => openAddSubJob(job) : undefined}
+                        onCollapse={() => toggleParent(job.id)}
+                      />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -1952,6 +1979,16 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {panelTeamJob && (
+        <TeamSelector
+          job={panelTeamJob}
+          currentCategoryId={currentCategoryId}
+          onSelect={(teamId) => { handleTeamSelect(panelTeamJob.id, teamId); setPanelTeamJob(null); }}
+          onClose={() => setPanelTeamJob(null)}
+          onDuplicateToCategory={(jobId, targetCategoryId, teamId) => onDuplicateToCategory?.(jobId, targetCategoryId, teamId)}
+        />
+      )}
 
       {showJobDetails && (
         <JobDetailsModal

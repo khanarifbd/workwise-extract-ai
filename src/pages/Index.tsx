@@ -1,5 +1,5 @@
 /* @refresh reset */
-import { nextSubJobNumber } from '@/lib/subJobs';
+import { nextSubJobNumber, withMainJobs } from '@/lib/subJobs';
 import { buildBlankJob, subJobsNotYetAdded, type ImportedMainJob } from '@/lib/subJobImport';
 import type { SubJobImportSummary } from '@/components/SubJobBulkUpload';
 import { useState, useMemo, useEffect, useCallback, lazy, Suspense } from 'react';
@@ -1225,6 +1225,14 @@ const Index = () => {
   // Use fuzzy results if search is active, otherwise use filtered jobs
   const displayedJobs = hasSearch ? fuzzyFilteredJobs : filteredJobs;
 
+  // The job list keeps sub-jobs under their main job: in the Job Database tab a
+  // main job carries all of its sub-jobs (booked and finished ones too); in the
+  // other tabs and in a search, a matching sub-job is listed under its main job.
+  const tableJobs = useMemo(
+    () => withMainJobs(displayedJobs, jobs, activeDatabaseTab === 'all' && !hasSearch),
+    [displayedJobs, jobs, activeDatabaseTab, hasSearch],
+  );
+
   // UNIFIED COMPLETED DEFINITION: status === 'complete' OR isCompleted === true
   // Count booked jobs for badge (exclude completed)
   const bookedJobsCount = useMemo(() => {
@@ -2023,7 +2031,7 @@ const Index = () => {
               <>
               {viewType === 'table' ? (
                 <JobTable 
-                  jobs={displayedJobs} 
+                  jobs={tableJobs} 
                   onUpdateJob={canEdit ? handleUpdateJob : undefined}
                   onDeleteJob={canEdit ? handleDeleteJob : undefined}
                   onToggleComplete={canEdit ? handleToggleComplete : undefined}
