@@ -32,6 +32,8 @@ import {
   ChevronDown,
   CornerDownRight,
   Plus,
+  Camera,
+  Award,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { groupSubJobs, flattenSubJobs } from '@/lib/subJobs';
@@ -41,7 +43,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { downloadReferBackJobPDF } from './ReferBackJobPDF';
 import { TeamSelector } from './TeamSelector';
-import { JobDetailsModal } from './JobDetailsModal';
+import { JobDetailsModal, type JobDetailsTab } from './JobDetailsModal';
+import { certificatesOf, withoutCertificates } from '@/lib/certificates';
 import { InlineDescriptionEditor } from './InlineDescriptionEditor';
 
 import { FanEditor } from './FanEditor';
@@ -156,7 +159,12 @@ const findDuplicates = (jobs: Job[]): Set<string> => {
 export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpdateJob, onDeleteJob, onToggleComplete, onBatchUpdateTeam, onTransferJob, onDuplicateToCategory, onReferBack, fanCategoryId, onFanJobCreated, roofingCategoryId, onRoofingJobCreated, flooringCategoryId, onFlooringJobCreated, fireDoorCategoryId, onFireDoorJobCreated, insulationCategoryId, onInsulationJobCreated, isFanCategory = false, currentCategoryId, categories = [], readOnly = false, searchTerm, tradeBookings = new Map(), onOpenAdminNotes, getSignOffStatus: getSignOffStatusProp, getSignOffRows: getSignOffRowsProp, getExternalAssignees: getExternalAssigneesProp, allowSubJobs = false, subJobLabel = 'sub-job', onAddSubJob }, ref) => {
   const [showTeamSelector, setShowTeamSelector] = useState<string | null>(null);
   const [showTransferModal, setShowTransferModal] = useState<Job | null>(null);
-  const [showJobDetails, setShowJobDetails] = useState<Job | null>(null);
+  const [showJobDetails, setShowJobDetailsState] = useState<Job | null>(null);
+  const [jobDetailsTab, setJobDetailsTab] = useState<JobDetailsTab>('details');
+  const setShowJobDetails = (job: Job | null, tab: JobDetailsTab = 'details') => {
+    setJobDetailsTab(tab);
+    setShowJobDetailsState(job);
+  };
   const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(new Set());
   const [selectedJobs, setSelectedJobs] = useState<Set<string>>(new Set());
   const [showBatchTeamSelector, setShowBatchTeamSelector] = useState(false);
@@ -1225,6 +1233,32 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
                           )}
                         </div>
                       )}
+                      {isSubJobRow && (() => {
+                        const files = job.attachments || [];
+                        const photoCount = withoutCertificates(files).filter(a => a.type === 'image').length;
+                        const certCount = certificatesOf(files).length;
+                        const sorCount = (job.workItems?.length || 0) + (job.additionalWorks?.length || 0);
+                        const hasNotes = !!(job.privateNotes || job.progressNotes);
+                        const chip = "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium hover:bg-muted";
+                        const filled = "border-amber-600/40 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200";
+                        const empty = "border-dashed border-border text-muted-foreground hover:text-foreground";
+                        return (
+                          <div className="flex items-center gap-1 pt-1 flex-wrap" onClick={(e) => e.stopPropagation()}>
+                            <button type="button" className={cn(chip, photoCount ? filled : empty)} onClick={() => setShowJobDetails(job, 'attachments')} title="Before and after photos">
+                              <Camera className="w-3 h-3" /> Photos{photoCount ? ` ${photoCount}` : ''}
+                            </button>
+                            <button type="button" className={cn(chip, certCount ? filled : empty)} onClick={() => setShowJobDetails(job, 'attachments')} title="Certificates">
+                              <Award className="w-3 h-3" /> Certificates{certCount ? ` ${certCount}` : ''}
+                            </button>
+                            <button type="button" className={cn(chip, sorCount ? filled : empty)} onClick={() => setShowJobDetails(job, 'works')} title="Works and SOR codes">
+                              <Wrench className="w-3 h-3" /> SOR codes{sorCount ? ` ${sorCount}` : ''}
+                            </button>
+                            <button type="button" className={cn(chip, hasNotes ? filled : empty)} onClick={() => setShowJobDetails(job, 'details')} title="Description and notes">
+                              <StickyNote className="w-3 h-3" /> Notes
+                            </button>
+                          </div>
+                        );
+                      })()}
                       {/* Show matched field hint when keyword isn't in name/address/description */}
                       {searchTerm && searchTerm.trim().length >= 2 && (() => {
                         const term = searchTerm.trim().toLowerCase();
@@ -1892,11 +1926,11 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
       )}
 
       <Dialog open={!!addSubJobParent} onOpenChange={(open) => { if (!open && !isSavingSubJob) setAddSubJobParent(null); }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>Add {subJobLabel}</DialogTitle>
             <DialogDescription>
-              A new job under #{addSubJobParent?.jobNumber}, {addSubJobParent?.address || addSubJobParent?.name}. It keeps the same address and phone number, and you can open it afterwards to fill in everything a normal job has.
+              A new job under #{addSubJobParent?.jobNumber}, {addSubJobParent?.address || addSubJobParent?.name}. It keeps the same address and phone number, and once added, use its Photos, Certificates, SOR codes and Notes buttons to fill in the rest.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -1906,7 +1940,7 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="sub-job-description">Description of works</Label>
-              <Textarea id="sub-job-description" value={subJobDescription} onChange={(e) => setSubJobDescription(e.target.value)} rows={4} maxLength={5000} />
+              <Textarea id="sub-job-description" value={subJobDescription} onChange={(e) => setSubJobDescription(e.target.value)} rows={10} maxLength={20000} className="resize-y" />
             </div>
           </div>
           <DialogFooter>
@@ -1921,7 +1955,9 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
 
       {showJobDetails && (
         <JobDetailsModal
+          key={`${showJobDetails.id}:${jobDetailsTab}`}
           job={showJobDetails}
+          initialTab={jobDetailsTab}
           onClose={() => setShowJobDetails(null)}
           onUpdate={onUpdateJob}
         />

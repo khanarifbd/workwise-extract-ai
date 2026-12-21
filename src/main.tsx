@@ -21,5 +21,26 @@ window.addEventListener("unhandledrejection", (e: PromiseRejectionEvent) => {
   handleChunkError(reason instanceof Error ? reason.message : String(reason || ""));
 });
 
+// Preview only: when the preview server restarts while this tab stays open, a
+// later hot update can load a second copy of the router next to the one already
+// running, and every page then fails with "may be used only in the context of a
+// <Router>". The tab cannot recover on its own, so reload it once. The published
+// app is built as one bundle, cannot get into this state and never runs this.
+if (import.meta.env.DEV) {
+  const RELOAD_KEY = "genie:dev-stale-reload-at";
+  window.addEventListener("error", (e) => {
+    if (!/may be used only in the context of a <Router>/.test(e?.message || "")) return;
+    try {
+      const last = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
+      if (Date.now() - last < 30_000) return; // never loop
+      sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+    } catch {
+      return;
+    }
+    console.warn("Preview held two copies of the app after a restart; reloading once.");
+    window.location.reload();
+  });
+}
+
 createRoot(document.getElementById("root")!).render(<App />);
 

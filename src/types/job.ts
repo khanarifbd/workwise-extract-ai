@@ -153,6 +153,7 @@ export interface Attachment {
   path?: string; // Storage path for generating signed URLs
   uploadedAt: Date;
   folderId?: string; // For photo folder organization
+  category?: 'certificate'; // Certificates are kept apart from photos and other documents
 }
 
 export interface Team {

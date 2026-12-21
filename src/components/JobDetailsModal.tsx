@@ -22,6 +22,8 @@ import { cn } from '@/lib/utils';
 import { AIWorkConverter } from './AIWorkConverter';
 import { AttachmentUpload } from './AttachmentUpload';
 import { PhotoFolderUpload } from './PhotoFolderUpload';
+import { CertificateUpload } from './CertificateUpload';
+import { certificatesOf, replaceCertificates, replaceNonCertificates, withoutCertificates } from '@/lib/certificates';
 import { SortableWorkItem } from './SortableWorkItem';
 import { TeamUpdatesSection } from './TeamUpdatesSection';
 import { JobHistoryPanel } from './JobHistoryPanel';
@@ -51,10 +53,15 @@ interface JobDetailsModalProps {
   job: Job;
   onClose: () => void;
   onUpdate: (job: Job) => void;
+  /** Which tab to open on: details, works, additional, attachments, team or history. */
+  initialTab?: JobDetailsTab;
 }
 
-export const JobDetailsModal = forwardRef<HTMLDivElement, JobDetailsModalProps>(({ job, onClose, onUpdate }, ref) => {
+export type JobDetailsTab = 'details' | 'works' | 'additional' | 'attachments' | 'team' | 'history';
+
+export const JobDetailsModal = forwardRef<HTMLDivElement, JobDetailsModalProps>(({ job, onClose, onUpdate, initialTab = 'details' }, ref) => {
   const [editedJob, setEditedJob] = useState<Job>({ ...job });
+  const [activeTab, setActiveTab] = useState<string>(initialTab);
   const [showAIConverter, setShowAIConverter] = useState(false);
   const [showAdditionalAI, setShowAdditionalAI] = useState(false);
   const [aiUndo, setAiUndo] = useState<{ prev: WorkItem[]; description: string } | null>(null);
@@ -273,7 +280,7 @@ export const JobDetailsModal = forwardRef<HTMLDivElement, JobDetailsModalProps>(
 
         {/* Content */}
         <div className="p-5 overflow-y-auto max-h-[calc(90vh-64px)]">
-          <Tabs defaultValue="details" className="w-full">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
             <TabsList className="mb-4">
               <TabsTrigger value="details" className="text-xs">Details</TabsTrigger>
               <TabsTrigger value="works" className="text-xs">Works & SOR</TabsTrigger>
@@ -403,9 +410,34 @@ export const JobDetailsModal = forwardRef<HTMLDivElement, JobDetailsModalProps>(
                 <Textarea
                   value={editedJob.description}
                   onChange={(e) => setEditedJob({ ...editedJob, description: e.target.value })}
-                  className="min-h-[120px] text-sm"
+                  className="min-h-[200px] resize-y text-sm"
                 />
                 <TeamSignOffNotesBox job={editedJob} />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="job-office-notes" className="text-xs font-medium mb-1 block">Office notes</label>
+                  <Textarea
+                    id="job-office-notes"
+                    value={editedJob.privateNotes || ''}
+                    onChange={(e) => setEditedJob({ ...editedJob, privateNotes: e.target.value })}
+                    placeholder="Access details, what to look out for, anything worth remembering"
+                    className="min-h-[110px] resize-y text-sm"
+                  />
+                  <p className="text-[11px] text-muted-foreground mt-1">The same notes as the Ongoing Notes column in the job list.</p>
+                </div>
+                <div>
+                  <label htmlFor="job-progress-notes" className="text-xs font-medium mb-1 block">Progress notes</label>
+                  <Textarea
+                    id="job-progress-notes"
+                    value={editedJob.progressNotes || ''}
+                    onChange={(e) => setEditedJob({ ...editedJob, progressNotes: e.target.value })}
+                    placeholder="What has been done so far"
+                    className="min-h-[110px] resize-y text-sm"
+                  />
+                  <p className="text-[11px] text-muted-foreground mt-1">The team also writes here from their phone.</p>
+                </div>
               </div>
             </TabsContent>
 
@@ -582,8 +614,19 @@ export const JobDetailsModal = forwardRef<HTMLDivElement, JobDetailsModalProps>(
                 <h3 className="text-sm font-semibold mb-3">Photo Folders</h3>
                 <PhotoFolderUpload
                   jobId={editedJob.id}
-                  attachments={editedJob.attachments}
-                  onAttachmentsChange={(attachments) => setEditedJob({ ...editedJob, attachments })}
+                  attachments={withoutCertificates(editedJob.attachments)}
+                  onAttachmentsChange={(attachments) => setEditedJob(prev => ({ ...prev, attachments: replaceNonCertificates(prev.attachments, attachments) }))}
+                />
+              </div>
+
+              {/* Certificates */}
+              <div>
+                <h3 className="text-sm font-semibold mb-1">Certificates</h3>
+                <p className="text-xs text-muted-foreground mb-3">Fire door, installation or test certificates for this job.</p>
+                <CertificateUpload
+                  jobId={editedJob.id}
+                  certificates={certificatesOf(editedJob.attachments)}
+                  onCertificatesChange={(certificates) => setEditedJob(prev => ({ ...prev, attachments: replaceCertificates(prev.attachments, certificates) }))}
                 />
               </div>
 
@@ -592,8 +635,8 @@ export const JobDetailsModal = forwardRef<HTMLDivElement, JobDetailsModalProps>(
                 <h3 className="text-sm font-semibold mb-3">Videos & Documents</h3>
                 <AttachmentUpload
                   jobId={editedJob.id}
-                  attachments={editedJob.attachments}
-                  onAttachmentsChange={(attachments) => setEditedJob({ ...editedJob, attachments })}
+                  attachments={withoutCertificates(editedJob.attachments)}
+                  onAttachmentsChange={(attachments) => setEditedJob(prev => ({ ...prev, attachments: replaceNonCertificates(prev.attachments, attachments) }))}
                 />
               </div>
             </TabsContent>
