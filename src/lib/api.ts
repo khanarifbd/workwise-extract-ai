@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { getActiveContract } from '@/lib/contract';
+import { autoUploadTag } from '@/lib/jobUploads';
 import { Job, WorkItem, FanInfo, RoofingInfo, InsulationInfo, FlooringInfo, FireDoorInfo } from "@/types/job";
 import { SOR_CODES_DATABASE } from "@/data/sorCodes";
 import { Json } from "@/integrations/supabase/types";
@@ -647,6 +648,12 @@ export const createJob = async (job: Omit<Job, 'id'>, categoryId?: string): Prom
   // The database takes the contract from the stream; this covers a job saved
   // without a stream so it still lands in the contract on screen.
   (dbJob as any).contract = getActiveContract();
+  // Record which upload the job came from, so the upload can be undone or
+  // moved. A sub-job added by hand under a main job is not an upload.
+  if (dbJob.upload_batch_id === undefined && !dbJob.parent_job_id) {
+    const tag = await autoUploadTag(dbJob.category_id ?? null);
+    if (tag) Object.assign(dbJob, tag);
+  }
   
   const { data, error } = await supabase
     .from('jobs')
@@ -857,6 +864,8 @@ export function mapDatabaseJobToJob(dbJob: any): Job {
     blockerChaseDate: dbJob.blocker_chase_date ? new Date(dbJob.blocker_chase_date) : null,
     categoryId: dbJob.category_id || null,
     parentJobId: dbJob.parent_job_id || null,
+    uploadBatchId: dbJob.upload_batch_id || null,
+    listPosition: dbJob.list_position ?? null,
     contract: (dbJob as any).contract || 'nph',
   };
 }
@@ -1254,6 +1263,8 @@ export const mapJobToDatabase = (job: Partial<Job>): any => {
   if (job.blockerSetAt !== undefined) dbJob.blocker_set_at = job.blockerSetAt;
   if (job.blockerChaseDate !== undefined) dbJob.blocker_chase_date = job.blockerChaseDate;
   if (job.parentJobId !== undefined) dbJob.parent_job_id = job.parentJobId;
+  if (job.uploadBatchId !== undefined) dbJob.upload_batch_id = job.uploadBatchId;
+  if (job.listPosition !== undefined) dbJob.list_position = job.listPosition;
   
   return dbJob;
 };

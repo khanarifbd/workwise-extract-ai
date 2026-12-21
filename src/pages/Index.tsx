@@ -1,6 +1,9 @@
 /* @refresh reset */
-import { nextSubJobNumber, subJobWordFor, withMainJobs } from '@/lib/subJobs';
-import { addressKey, buildBlankJob, subJobsNotYetAdded, type ImportedMainJob } from '@/lib/subJobImport';
+import { inUploadOrder, nextSubJobNumber, subJobWordFor, withMainJobs } from '@/lib/subJobs';
+import { importJobList } from '@/lib/jobListImport';
+import { moveJobs, undoUpload, updateJobTeams, startNewUpload, type MoveTarget } from '@/lib/jobUploads';
+import { UploadHistoryDialog } from '@/components/UploadHistoryDialog';
+import { type ImportedMainJob } from '@/lib/subJobImport';
 import { readSpreadsheetRows, rowsToText } from '@/lib/spreadsheet';
 import { officeOnlyNotes } from '@/lib/officeNotes';
 import type { SubJobImportSummary } from '@/components/SubJobBulkUpload';
@@ -54,7 +57,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
-import { BarChart3, ChevronDown, ChevronRight, ChevronUp, Loader2, Images, PenLine, CalendarDays, X as XIcon, ClipboardPaste, Sparkles, ListTree } from 'lucide-react';
+import { BarChart3, ChevronDown, ChevronRight, ChevronUp, Loader2, Images, PenLine, CalendarDays, X as XIcon, ClipboardPaste, Sparkles, ListTree, History } from 'lucide-react';
 const MaterialsReportModal = lazy(() => import('@/components/MaterialsReportModal').then(m => ({ default: m.MaterialsReportModal })));
 import { isAfter, isBefore, startOfDay, endOfDay, format, parseISO, isValid } from 'date-fns';
 import { cn } from '@/lib/utils';
@@ -133,6 +136,7 @@ const Index = () => {
   const [showManualEntry, setShowManualEntry] = useState(false);
   const [showSubJobUpload, setShowSubJobUpload] = useState(false);
   const [subJobUploadFiles, setSubJobUploadFiles] = useState<File[]>([]);
+  const [showUploads, setShowUploads] = useState(false);
   const [pasteInitialText, setPasteInitialText] = useState('');
   const [showPasteEntry, setShowPasteEntry] = useState(() => {
     try { return sessionStorage.getItem('pasteJobEntry_open') === '1'; } catch { return false; }
@@ -226,6 +230,7 @@ const Index = () => {
   };
 
   const handleFileUpload = async (file: File, type: FileType) => {
+    startNewUpload();
     setIsProcessing(true);
     try {
       if (type === 'pdf' && await sentToJobList([file])) return;
@@ -431,6 +436,7 @@ const Index = () => {
   };
 
   const handleMultipleFilesUpload = async (files: Array<{ file: File; type: FileType }>) => {
+    startNewUpload();
     if (await sentToJobList(files.filter(f => f.type === 'pdf').map(f => f.file))) return;
     // Pass files directly to bulk upload modal (pre-populated)
     setBulkUploadInitialFiles(files);
@@ -686,111 +692,37 @@ const Index = () => {
     }
   };
 
-  // Bulk upload of main jobs with their sub-jobs. A main job whose number is
-  // already in this category is reused and only its missing sub-jobs are added.
+  // Bulk upload of main jobs with their sub-jobs. A main job already in this
+  // category is reused and only its missing sub-jobs are added.
   const handleImportSubJobs = async (
     imported: ImportedMainJob[],
     onProgress: (done: number, total: number) => void,
+    fileLabel?: string,
   ): Promise<SubJobImportSummary> => {
-    const summary: SubJobImportSummary = { mainsCreated: 0, mainsReused: 0, subsCreated: 0, subsSkipped: 0, problems: [] };
-    const total = imported.reduce((n, m) => n + 1 + m.subJobs.length, 0);
-    let done = 0;
-    const tick = (n = 1) => { done += n; onProgress(done, total); };
-    const stamp = Date.now().toString().slice(-6);
-    // Main jobs already in this category, by address: a main job that came
-    // without a number is matched on its address, so uploading the same list
-    // twice adds nothing twice.
-    const mainsByAddress = new Map<string, Job>();
-    for (const job of jobs) {
-      const k = addressKey(job.address);
-      if (!job.parentJobId && k && !mainsByAddress.has(k)) mainsByAddress.set(k, job);
+    if (!activeCategory) throw new Error('Choose a category first.');
+    try {
+      return await importJobList({ imported, categoryId: activeCategory, fileLabel, onProgress });
+    } finally {
+      // Show what was saved, also when the upload stopped part-way.
+      await refreshJobs();
     }
+  };
 
-    const importMain = async (main: ImportedMainJob, index: number) => {
-      const title = main.jobNumber || main.address || `Main job ${index + 1}`;
-      let parent: Job | null = null;
-      let existingSubs: { jobNumber: string; name: string }[] = [];
-      try {
-        const existing = main.jobNumber
-          ? await checkDuplicateJobNumber(main.jobNumber)
-          : mainsByAddress.get(addressKey(main.address)) ?? null;
-        if (existing) {
-          if (existing.categoryId !== activeCategory || existing.parentJobId) {
-            summary.problems.push(`${title}: this job number is already used by another job, so it was left out.`);
-            tick(1 + main.subJobs.length);
-            return;
-          }
-          parent = existing;
-          existingSubs = await fetchSubJobSummaries(existing.id);
-          summary.mainsReused++;
-        } else {
-          parent = await addJob(buildBlankJob({
-            jobNumber: main.jobNumber || `JOB-${stamp}-${String(index + 1).padStart(3, '0')}`,
-            name: main.name || 'Unknown',
-            address: main.address,
-            phoneNumber: main.phoneNumber,
-            description: main.description,
-            // The sub-jobs are the doors themselves: no automatic scan, which
-            // would add a second, linked door job for the same address.
-          }), { skipTradeScans: true });
-          summary.mainsCreated++;
-        }
-      } catch (error) {
-        console.error('Sub-job import: main job failed', title, error);
-        summary.problems.push(`${title}: the main job could not be created.`);
-        tick(1 + main.subJobs.length);
-        return;
-      }
-      tick();
+  const handleUndoUpload = async (uploadId: string) => {
+    const removed = await undoUpload(uploadId);
+    await refreshJobs();
+    toast({ title: 'Upload undone', description: `${removed} ${removed === 1 ? 'job' : 'jobs'} removed.` });
+  };
 
-      const toAdd = subJobsNotYetAdded(main.subJobs, existingSubs.map(s => s.name));
-      const skipped = main.subJobs.length - toAdd.length;
-      summary.subsSkipped += skipped;
-      if (skipped) tick(skipped);
-      const taken = existingSubs.map(s => s.jobNumber);
-      for (const sub of toAdd) {
-        try {
-          // Another user may have taken the number a moment ago: move on to the next.
-          for (let attempt = 0; attempt < 5; attempt++) {
-            const jobNumber = nextSubJobNumber(parent.jobNumber, taken);
-            taken.push(jobNumber);
-            try {
-              await addJob(buildBlankJob({
-                jobNumber,
-                name: sub.name,
-                address: parent.address,
-                phoneNumber: parent.phoneNumber,
-                description: sub.description,
-                // Costs and flags from the list: for the office, not the phones.
-                privateNotes: officeOnlyNotes(sub.notes),
-                dateIssued: parent.dateIssued,
-                parentJobId: parent.id,
-              }), { skipTradeScans: true });
-              summary.subsCreated++;
-              break;
-            } catch (error) {
-              if ((error as any)?.code !== 'DUPLICATE_JOB_NUMBER' || attempt === 4) throw error;
-            }
-          }
-        } catch (error) {
-          console.error('Sub-job import: sub-job failed', title, sub.name, error);
-          summary.problems.push(`${title}: "${sub.name}" could not be created.`);
-        }
-        tick();
-      }
-    };
-
-    // A few main jobs at a time: a list of several hundred takes minutes, not
-    // a quarter of an hour, without flooding the database.
-    let next = 0;
-    const worker = async () => {
-      while (next < imported.length) {
-        const index = next++;
-        await importMain(imported[index], index);
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(4, imported.length) }, worker));
-    return summary;
+  // Move ticked jobs to another category and/or month folder.
+  const handleMoveJobs = async (jobIds: string[], target: MoveTarget) => {
+    await moveJobs(jobIds, target);
+    await refreshJobs();
+    const where = [
+      target.categoryId ? categories.find(c => c.id === target.categoryId)?.name : null,
+      target.month ? format(new Date(target.month + '-01'), 'MMMM yyyy') : null,
+    ].filter(Boolean).join(', ');
+    toast({ title: 'Jobs moved', description: `${jobIds.length} ${jobIds.length === 1 ? 'job' : 'jobs'} moved to ${where}.` });
   };
 
   const handleDeleteJob = async (jobId: string) => {
@@ -829,31 +761,40 @@ const Index = () => {
 
   const handleBatchUpdateTeam = async (jobIds: string[], team1: string | null, team2: string | null, replaceExisting: boolean) => {
     try {
-      // Several jobs at once: each team gets one alert for the lot, not one per job
-      const several = jobIds.length > 1;
+      const teamNames = [team1, team2].filter(Boolean).join(' + ');
+      if (jobIds.length === 1) {
+        // One job: the usual save, with its usual alert.
+        const existingJob = jobs.find(j => j.id === jobIds[0]);
+        if (!replaceExisting && existingJob?.team && team1) {
+          if (!existingJob.team2 && existingJob.team !== team1) await editJob(jobIds[0], { team2: team1 });
+        } else {
+          await editJob(jobIds[0], { team: team1, team2: team2 });
+        }
+        toast({ title: "Job Updated", description: `1 job assigned to ${teamNames || 'Unassigned'}.` });
+        return;
+      }
+      // Several jobs: saved together, and each team gets one alert for the lot.
       const changes: { job: Job; before: { team?: string | null; team2?: string | null }; after: { team?: string | null; team2?: string | null } }[] = [];
       for (const jobId of jobIds) {
         const existingJob = jobs.find(j => j.id === jobId);
-        const before = { team: existingJob?.team, team2: existingJob?.team2 };
-        if (!replaceExisting && existingJob?.team && team1) {
-          // Don't replace — only fill empty slots
-          if (!existingJob.team2 && team1 && existingJob.team !== team1) {
-            await editJob(jobId, { team2: team1 }, { skipTeamAlerts: several });
-            changes.push({ job: existingJob, before, after: { ...before, team2: team1 } });
-          }
-        } else {
-          // Replace or fresh assign
-          await editJob(jobId, { team: team1, team2: team2 }, { skipTeamAlerts: several });
-          if (existingJob) changes.push({ job: existingJob, before, after: { team: team1, team2 } });
+        if (!existingJob) continue;
+        const before = { team: existingJob.team, team2: existingJob.team2 };
+        if (!replaceExisting && existingJob.team && team1) {
+          // Don't replace: only fill the empty second slot
+          if (!existingJob.team2 && existingJob.team !== team1) changes.push({ job: existingJob, before, after: { ...before, team2: team1 } });
+        } else if (existingJob.team !== team1 || existingJob.team2 !== team2) {
+          changes.push({ job: existingJob, before, after: { team: team1, team2 } });
         }
       }
-      if (several) void notifyTeamChanges(changes, subJobWordFor(activeCategoryInfo, 'job'));
-      const teamNames = [team1, team2].filter(Boolean).join(' + ');
+      await updateJobTeams(changes.map(c => ({ id: c.job.id, team: c.after.team ?? null, team2: c.after.team2 ?? null })));
+      await refreshJobs();
+      void notifyTeamChanges(changes, subJobWordFor(activeCategoryInfo, 'job'));
       toast({
         title: "Jobs Updated",
         description: `${jobIds.length} jobs assigned to ${teamNames || 'Unassigned'}.`,
       });
     } catch (error) {
+      console.error('Bulk team assignment failed', error);
       toast({
         title: "Update Failed",
         description: "Could not update job assignments.",
@@ -1294,6 +1235,8 @@ const Index = () => {
       });
     }
     
+    // Jobs from one upload stay together, in the order of the uploaded list.
+    if (activeDatabaseTab !== 'booked' && activeDatabaseTab !== 'completed') return inUploadOrder(result);
     return result;
   }, [jobs, filters, isFanCategory, activeMonthFolder, activeDatabaseTab, bookedSortOrder, completedSortOrder, selectedBookedDate, getSignOffStatus, getLatestSignOffDate, tradeBookings, completionDateFrom, completionDateTo, jobsWithExternalSet]);
 
@@ -1811,6 +1754,16 @@ const Index = () => {
                   </Button>
                 )}
                 
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowUploads(true)}
+                  className="w-full gap-2 text-muted-foreground hover:text-foreground"
+                >
+                  <History className="w-4 h-4" />
+                  Undo or move an upload
+                </Button>
+
                 {/* Divider */}
                 <div className="relative">
                   <div className="absolute inset-0 flex items-center">
@@ -2120,6 +2073,8 @@ const Index = () => {
                   onToggleComplete={canEdit ? handleToggleComplete : undefined}
                   onBatchUpdateTeam={canEdit ? handleBatchUpdateTeam : undefined}
                   onTransferJob={canEdit ? handleTransferJob : undefined}
+                  onMoveJobs={canEdit ? handleMoveJobs : undefined}
+                  onOpenUploads={canEdit ? () => setShowUploads(true) : undefined}
                   onDuplicateToCategory={canEdit ? handleDuplicateToCategory : undefined}
                   onReferBack={canEdit ? handleReferBack : undefined}
                   fanCategoryId={categories.find(c => c.name.toLowerCase().includes('fan'))?.id}
@@ -2226,8 +2181,16 @@ const Index = () => {
           label={subJobWordFor(activeCategoryInfo)}
           categoryName={activeCategoryInfo.name}
           onImport={handleImportSubJobs}
+          onUndo={handleUndoUpload}
         />
       )}
+
+      <UploadHistoryDialog
+        isOpen={showUploads}
+        onOpenChange={setShowUploads}
+        categories={categories.map(c => ({ id: c.id, name: c.name, color: c.color }))}
+        onChanged={() => refreshJobs()}
+      />
 
       {duplicateCheck && (
         <DuplicateJobAlert

@@ -34,9 +34,13 @@ import {
   Plus,
   Camera,
   Award,
+  FolderInput,
+  History,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { groupSubJobs, summariseSubJobs } from '@/lib/subJobs';
+import { groupSubJobs, jobsToAssign, jobsToMove, summariseSubJobs } from '@/lib/subJobs';
+import { MoveToFolderDialog } from './MoveToFolderDialog';
+import type { MoveTarget } from '@/lib/jobUploads';
 import { SubJobPanel } from './SubJobPanel';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -104,6 +108,10 @@ interface JobTableProps {
   onToggleComplete?: (job: Job) => void;
   onBatchUpdateTeam?: (jobIds: string[], team1: string | null, team2: string | null, replaceExisting: boolean) => void;
   onTransferJob?: (jobId: string, targetCategoryId: string) => void;
+  /** Move ticked jobs to another category and/or month folder. */
+  onMoveJobs?: (jobIds: string[], target: MoveTarget) => Promise<void>;
+  /** Open the list of uploads (undo or move an upload). */
+  onOpenUploads?: () => void;
   onDuplicateToCategory?: (jobId: string, targetCategoryId: string, teamId: string) => void;
   onReferBack?: (job: Job, reason?: string) => void;
   fanCategoryId?: string;
@@ -157,7 +165,7 @@ const findDuplicates = (jobs: Job[]): Set<string> => {
   return duplicates;
 };
 
-export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpdateJob, onDeleteJob, onToggleComplete, onBatchUpdateTeam, onTransferJob, onDuplicateToCategory, onReferBack, fanCategoryId, onFanJobCreated, roofingCategoryId, onRoofingJobCreated, flooringCategoryId, onFlooringJobCreated, fireDoorCategoryId, onFireDoorJobCreated, insulationCategoryId, onInsulationJobCreated, isFanCategory = false, currentCategoryId, categories = [], readOnly = false, searchTerm, tradeBookings = new Map(), onOpenAdminNotes, getSignOffStatus: getSignOffStatusProp, getSignOffRows: getSignOffRowsProp, getExternalAssignees: getExternalAssigneesProp, allowSubJobs = false, subJobLabel = 'sub-job', onAddSubJob }, ref) => {
+export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpdateJob, onDeleteJob, onToggleComplete, onBatchUpdateTeam, onTransferJob, onMoveJobs, onOpenUploads, onDuplicateToCategory, onReferBack, fanCategoryId, onFanJobCreated, roofingCategoryId, onRoofingJobCreated, flooringCategoryId, onFlooringJobCreated, fireDoorCategoryId, onFireDoorJobCreated, insulationCategoryId, onInsulationJobCreated, isFanCategory = false, currentCategoryId, categories = [], readOnly = false, searchTerm, tradeBookings = new Map(), onOpenAdminNotes, getSignOffStatus: getSignOffStatusProp, getSignOffRows: getSignOffRowsProp, getExternalAssignees: getExternalAssigneesProp, allowSubJobs = false, subJobLabel = 'sub-job', onAddSubJob }, ref) => {
   const [showTeamSelector, setShowTeamSelector] = useState<string | null>(null);
   const [showTransferModal, setShowTransferModal] = useState<Job | null>(null);
   const [showJobDetails, setShowJobDetailsState] = useState<Job | null>(null);
@@ -170,6 +178,7 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
   const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(new Set());
   const [selectedJobs, setSelectedJobs] = useState<Set<string>>(new Set());
   const [showBatchTeamSelector, setShowBatchTeamSelector] = useState(false);
+  const [showBulkMove, setShowBulkMove] = useState(false);
   const [scanningFanJobId, setScanningFanJobId] = useState<string | null>(null);
   const [scanningRoofingJobId, setScanningRoofingJobId] = useState<string | null>(null);
   const [scanningFlooringJobId, setScanningFlooringJobId] = useState<string | null>(null);
@@ -354,6 +363,19 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
 
   // Sub-jobs ticked inside one main job's panel, waiting for a team
   const [panelBulkIds, setPanelBulkIds] = useState<string[] | null>(null);
+
+  // A ticked main job stands for its sub-jobs when a team is given; sub-jobs
+  // travel with their main job when jobs are moved.
+  const bulkAssignJobs = useMemo(() => {
+    const ids = new Set(jobsToAssign(selectedJobs, jobs));
+    return jobs.filter(j => ids.has(j.id));
+  }, [selectedJobs, jobs]);
+  const bulkMove = useMemo(() => jobsToMove(selectedJobs, jobs), [selectedJobs, jobs]);
+
+  const tickFirst = () => toast({
+    title: 'Tick the jobs first',
+    description: 'Tick the box at the start of each job, or the box at the top of the list for all of them. Then choose what to do with them.',
+  });
 
   const handleBulkAssign = useCallback((jobIds: string[], team1: string | null, team2: string | null, replaceExisting: boolean) => {
     if (onBatchUpdateTeam) {
@@ -926,11 +948,11 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
 
   return (
     <>
-      {/* Batch Action Bar */}
+      {/* Batch Action Bar: stays in view while the list scrolls */}
       {selectedJobs.size > 0 && (
-        <div className="mb-3 p-3 bg-primary/10 border border-primary/30 rounded-lg flex items-center justify-between">
+        <div data-testid="bulk-action-bar" className="sticky top-0 z-30 mb-3 p-3 bg-card border border-primary/40 shadow-md rounded-lg flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
-            <span className="text-sm font-medium">{selectedJobs.size} jobs selected</span>
+            <span className="text-sm font-semibold">{selectedJobs.size} {selectedJobs.size === 1 ? 'job' : 'jobs'} ticked</span>
             <Button
               variant="outline"
               size="sm"
@@ -940,62 +962,59 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
               Clear
             </Button>
           </div>
-          <div className="flex items-center gap-2 relative">
-            {/* Clear Fan Results Button */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleClearFanResults}
-              disabled={isBulkScanning}
-            >
-              <X className="w-3.5 h-3.5 mr-1" />
-              Clear Fans
-            </Button>
-            {/* Bulk Fan Scan Button */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handleBulkFanScan(false)}
-              disabled={isBulkScanning}
-            >
-              {isBulkScanning ? (
-                <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
-              ) : (
-                <Fan className="w-3.5 h-3.5 mr-1" />
-              )}
-              Scan Fans
-            </Button>
-            {/* Re-scan All Button */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handleBulkFanScan(true)}
-              disabled={isBulkScanning}
-            >
-              {isBulkScanning ? (
-                <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
-              ) : (
-                <Wand2 className="w-3.5 h-3.5 mr-1" />
-              )}
-              Re-scan All
-            </Button>
-            <Button
-              variant="default"
-              size="sm"
-              onClick={() => setShowBatchTeamSelector(true)}
-            >
-              <Users className="w-3.5 h-3.5 mr-1" />
-              Assign Team
-            </Button>
+          <div className="flex flex-wrap items-center gap-2 relative">
+            {(
+              <>
+                <Button variant="outline" size="sm" onClick={handleClearFanResults} disabled={isBulkScanning}>
+                  <X className="w-3.5 h-3.5 mr-1" />
+                  Clear Fans
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => handleBulkFanScan(false)} disabled={isBulkScanning}>
+                  {isBulkScanning ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Fan className="w-3.5 h-3.5 mr-1" />}
+                  Scan Fans
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => handleBulkFanScan(true)} disabled={isBulkScanning}>
+                  {isBulkScanning ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Wand2 className="w-3.5 h-3.5 mr-1" />}
+                  Re-scan All
+                </Button>
+              </>
+            )}
+            {onMoveJobs && (
+              <Button variant="outline" size="sm" onClick={() => setShowBulkMove(true)}>
+                <FolderInput className="w-3.5 h-3.5 mr-1" />
+                Move to folder
+              </Button>
+            )}
+            {onBatchUpdateTeam && (
+              <Button variant="default" size="sm" onClick={() => setShowBatchTeamSelector(true)}>
+                <Users className="w-3.5 h-3.5 mr-1" />
+                Assign team
+              </Button>
+            )}
             {showBatchTeamSelector && (
               <BulkTeamAssignModal
-                selectedJobs={jobs.filter(j => selectedJobs.has(j.id))}
+                selectedJobs={bulkAssignJobs}
                 onAssign={handleBulkAssign}
                 onClose={() => setShowBatchTeamSelector(false)}
               />
             )}
           </div>
         </div>
+      )}
+
+      {onMoveJobs && (
+        <MoveToFolderDialog
+          open={showBulkMove}
+          what={`${bulkMove.move.length} ticked ${bulkMove.move.length === 1 ? 'job' : 'jobs'}${bulkMove.leftBehind.length ? ` (${bulkMove.leftBehind.length} ${subJobLabel}${bulkMove.leftBehind.length === 1 ? '' : 's'} ticked without the main job stay where they are)` : ''}`}
+          categories={categories}
+          currentCategoryId={currentCategoryId}
+          onClose={() => setShowBulkMove(false)}
+          onMove={async (target) => {
+            if (!bulkMove.move.length) throw new Error(`A ${subJobLabel} moves with its main job. Tick the main job to move it.`);
+            await onMoveJobs(bulkMove.move, target);
+            setSelectedJobs(new Set());
+          }}
+        />
       )}
 
       {panelBulkIds && (
@@ -1008,7 +1027,24 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
 
       <div data-job-list-scroll className="overflow-x-auto rounded-lg border border-border bg-card">
         {/* Column expand toggle */}
-        <div className="flex items-center justify-end px-3 py-1.5 bg-muted/30 border-b border-border">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-muted/30 border-b border-border">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!readOnly && onBatchUpdateTeam && (
+              <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => (selectedJobs.size ? setShowBatchTeamSelector(true) : tickFirst())}>
+                <Users className="w-3.5 h-3.5" /> Bulk assign
+              </Button>
+            )}
+            {!readOnly && onMoveJobs && (
+              <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => (selectedJobs.size ? setShowBulkMove(true) : tickFirst())}>
+                <FolderInput className="w-3.5 h-3.5" /> Move to folder
+              </Button>
+            )}
+            {!readOnly && onOpenUploads && (
+              <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={onOpenUploads}>
+                <History className="w-3.5 h-3.5" /> Undo an upload
+              </Button>
+            )}
+          </div>
           <button
             onClick={() => setShowExtraColumns(!showExtraColumns)}
             className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-muted"

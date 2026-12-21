@@ -167,3 +167,68 @@ export function groupForPhone<T extends Row>(jobs: T[]): PhoneListItem<T>[] {
   }
   return out;
 }
+
+type UploadRow = { id: string; uploadBatchId?: string | null; listPosition?: number | null };
+
+/**
+ * Jobs that came from one upload, kept together in the order of the uploaded
+ * list. The upload sits where its first job stood; every other job keeps its
+ * place.
+ */
+export function inUploadOrder<T extends UploadRow>(jobs: T[]): T[] {
+  const byUpload = new Map<string, T[]>();
+  for (const job of jobs) {
+    if (!job.uploadBatchId || job.listPosition == null) continue;
+    const list = byUpload.get(job.uploadBatchId);
+    if (list) list.push(job);
+    else byUpload.set(job.uploadBatchId, [job]);
+  }
+  if (!byUpload.size) return jobs;
+  const placed = new Set<string>();
+  const out: T[] = [];
+  for (const job of jobs) {
+    const group = job.uploadBatchId && job.listPosition != null ? byUpload.get(job.uploadBatchId) : undefined;
+    if (!group) { out.push(job); continue; }
+    if (placed.has(job.uploadBatchId!)) continue;
+    placed.add(job.uploadBatchId!);
+    out.push(...[...group].sort((a, b) => (a.listPosition! - b.listPosition!)));
+  }
+  return out;
+}
+
+/**
+ * The jobs a team is given when ticked jobs are assigned: a ticked main job
+ * stands for its sub-jobs (the main job is only the heading they sit under);
+ * any other ticked job is assigned itself.
+ */
+export function jobsToAssign<T extends Row>(tickedIds: Iterable<string>, all: T[]): string[] {
+  const ticked = new Set(tickedIds);
+  const { childrenOf } = groupSubJobs(all);
+  const out = new Set<string>();
+  for (const job of all) {
+    if (!ticked.has(job.id)) continue;
+    const children = childrenOf.get(job.id);
+    if (children?.length) children.forEach((c) => out.add(c.id));
+    else out.add(job.id);
+  }
+  return [...out];
+}
+
+/**
+ * The jobs to move when ticked jobs go to another category. Sub-jobs always
+ * travel with their main job, so a sub-job ticked on its own is left where it
+ * is and reported in `leftBehind`.
+ */
+export function jobsToMove<T extends Row>(tickedIds: Iterable<string>, all: T[]): { move: string[]; leftBehind: string[] } {
+  const ticked = new Set(tickedIds);
+  const ids = new Set(all.map((j) => j.id));
+  const move: string[] = [];
+  const leftBehind: string[] = [];
+  for (const job of all) {
+    if (!ticked.has(job.id)) continue;
+    const isSub = !!job.parentJobId && job.parentJobId !== job.id && ids.has(job.parentJobId);
+    if (!isSub) move.push(job.id);
+    else if (!ticked.has(job.parentJobId!)) leftBehind.push(job.id);
+  }
+  return { move, leftBehind };
+}

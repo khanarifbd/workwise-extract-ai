@@ -683,6 +683,51 @@ export type Database = {
           },
         ]
       }
+      job_upload_batches: {
+        Row: {
+          category_id: string | null
+          contract: string
+          created_at: string
+          created_by: string | null
+          created_by_email: string | null
+          id: string
+          kind: string
+          label: string
+          undone_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          category_id?: string | null
+          contract: string
+          created_at?: string
+          created_by?: string | null
+          created_by_email?: string | null
+          id?: string
+          kind?: string
+          label?: string
+          undone_at?: string | null
+        }
+        Update: {
+          category_id?: string | null
+          contract?: string
+          created_at?: string
+          created_by?: string | null
+          created_by_email?: string | null
+          id?: string
+          kind?: string
+          label?: string
+          undone_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_upload_batches_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       jobs: {
         Row: {
           additional_works: Json | null
@@ -717,6 +762,7 @@ export type Database = {
           linked_flooring_job_id: string | null
           linked_insulation_job_id: string | null
           linked_roofing_job_id: string | null
+          list_position: number | null
           name: string
           ongoing_reason: string | null
           parent_job_id: string | null
@@ -738,6 +784,7 @@ export type Database = {
           tenant_signature_signed_at: string | null
           tenant_signature_url: string | null
           updated_at: string
+          upload_batch_id: string | null
           work_items: Json | null
         }
         ComputedFields: never
@@ -774,6 +821,7 @@ export type Database = {
           linked_flooring_job_id?: string | null
           linked_insulation_job_id?: string | null
           linked_roofing_job_id?: string | null
+          list_position?: number | null
           name: string
           ongoing_reason?: string | null
           parent_job_id?: string | null
@@ -795,6 +843,7 @@ export type Database = {
           tenant_signature_signed_at?: string | null
           tenant_signature_url?: string | null
           updated_at?: string
+          upload_batch_id?: string | null
           work_items?: Json | null
         }
         Update: {
@@ -830,6 +879,7 @@ export type Database = {
           linked_flooring_job_id?: string | null
           linked_insulation_job_id?: string | null
           linked_roofing_job_id?: string | null
+          list_position?: number | null
           name?: string
           ongoing_reason?: string | null
           parent_job_id?: string | null
@@ -851,6 +901,7 @@ export type Database = {
           tenant_signature_signed_at?: string | null
           tenant_signature_url?: string | null
           updated_at?: string
+          upload_batch_id?: string | null
           work_items?: Json | null
         }
         Relationships: [
@@ -873,6 +924,13 @@ export type Database = {
             columns: ["parent_job_id"]
             isOneToOne: false
             referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "jobs_upload_batch_id_fkey"
+            columns: ["upload_batch_id"]
+            isOneToOne: false
+            referencedRelation: "job_upload_batches"
             referencedColumns: ["id"]
           },
         ]
@@ -2161,6 +2219,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      bulk_update_job_teams: { Args: { _changes: Json }; Returns: number }
       derive_job_completion_state: {
         Args: { _job_id: string }
         Returns: string
@@ -2178,6 +2237,27 @@ export type Database = {
       is_tester: { Args: { _user_id: string }; Returns: boolean }
       is_valid_team_id: { Args: { _team_id: string }; Returns: boolean }
       is_viewer: { Args: { _user_id: string }; Returns: boolean }
+      list_job_uploads: {
+        Args: { _contract: string; _limit?: number }
+        Returns: {
+          category_id: string
+          created_at: string
+          created_by_email: string
+          first_address: string
+          first_job_number: string
+          id: string
+          job_count: number
+          kind: string
+          label: string
+          main_count: number
+          touched_count: number
+        }[]
+      }
+      move_job_upload: {
+        Args: { _batch_id: string; _category_id: string }
+        Returns: number
+      }
+      undo_job_upload: { Args: { _batch_id: string }; Returns: number }
     }
     Enums: {
       app_role: "admin" | "team_member" | "viewer" | "job_progressor" | "tester"

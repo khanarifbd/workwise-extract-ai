@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle, CheckCircle2, ChevronDown, ChevronRight, CornerDownRight, Download, Eye,
-  FileSpreadsheet, FileText, Loader2, Plus, Trash2, Upload,
+  FileSpreadsheet, FileText, Loader2, Plus, Trash2, Undo2, Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,6 +24,8 @@ export interface SubJobImportSummary {
   subsCreated: number;
   subsSkipped: number;
   problems: string[];
+  /** The upload the jobs were recorded under, to undo it. */
+  uploadId?: string | null;
 }
 
 interface SubJobBulkUploadProps {
@@ -32,7 +34,9 @@ interface SubJobBulkUploadProps {
   /** What a sub-job is called in this category, e.g. "door". */
   label: string;
   categoryName: string;
-  onImport: (jobs: ImportedMainJob[], onProgress: (done: number, total: number) => void) => Promise<SubJobImportSummary>;
+  onImport: (jobs: ImportedMainJob[], onProgress: (done: number, total: number) => void, fileLabel?: string) => Promise<SubJobImportSummary>;
+  /** Remove everything an upload created. */
+  onUndo?: (uploadId: string) => Promise<void>;
   /** Files dropped on the page's main upload box: read straight away. */
   initialFiles?: File[];
 }
@@ -41,7 +45,7 @@ type Step = 'pick' | 'reading' | 'review' | 'creating' | 'done';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, onImport, initialFiles }: SubJobBulkUploadProps) => {
+export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, onImport, onUndo, initialFiles }: SubJobBulkUploadProps) => {
   const Label = label.charAt(0).toUpperCase() + label.slice(1);
   const inputRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<Step>('pick');
@@ -53,6 +57,8 @@ export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, on
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [summary, setSummary] = useState<SubJobImportSummary | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [fileLabel, setFileLabel] = useState('');
+  const [undoing, setUndoing] = useState(false);
 
   const reset = () => {
     setStep('pick'); setStatus(''); setError(null); setJobs([]); setIsExample(false);
@@ -89,6 +95,7 @@ export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, on
     if (!files.length) return;
     setError(null);
     setIsExample(false);
+    setFileLabel(files.map((f) => f.name).join(', '));
     setStep('reading');
     try {
       const found: Partial<ImportedMainJob>[] = [];
@@ -185,7 +192,7 @@ export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, on
     setStep('creating');
     setProgress({ done: 0, total: jobs.length + totalSubs });
     try {
-      const result = await onImport(normaliseImportedJobs(jobs, label), (done, total) => setProgress({ done, total }));
+      const result = await onImport(normaliseImportedJobs(jobs, label), (done, total) => setProgress({ done, total }), fileLabel);
       setSummary(result);
       setStep('done');
     } catch (e: any) {
@@ -412,8 +419,24 @@ export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, on
                 <ul className="list-disc pl-5">{summary.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
               </div>
             )}
-            <div className="flex justify-end">
-              <Button onClick={() => close(false)}>Done</Button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {onUndo && summary.uploadId && summary.mainsCreated + summary.subsCreated > 0 ? (
+                <Button
+                  variant="outline"
+                  className="gap-1.5 border-destructive/50 text-destructive hover:bg-destructive/10"
+                  disabled={undoing}
+                  onClick={async () => {
+                    setUndoing(true);
+                    try { await onUndo(summary.uploadId!); reset(); onOpenChange(false); }
+                    catch (e: any) { setError(e?.message || 'The upload could not be undone.'); }
+                    finally { setUndoing(false); }
+                  }}
+                >
+                  {undoing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Undo2 className="w-4 h-4" />}
+                  Undo this upload
+                </Button>
+              ) : <span />}
+              <Button disabled={undoing} onClick={() => close(false)}>Done</Button>
             </div>
           </div>
         )}
