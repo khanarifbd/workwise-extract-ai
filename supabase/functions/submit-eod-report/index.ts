@@ -22,6 +22,9 @@ const JobNote = z.object({
   address: z.string().max(500).nullish(),
   label: z.string().trim().min(1).max(300),
   note: z.string().max(4000).default(""),
+  description: z.string().max(4000).default(""),
+  nextStep: z.string().max(4000).default(""),
+  outstandingWorks: z.string().max(4000).default(""),
   status: z.enum(["finished", "not_finished"]).nullish(),
 });
 
@@ -94,6 +97,9 @@ Deno.serve(async (req) => {
       address: j.address || null,
       label: j.label,
       note: j.note.trim(),
+      description: j.description.trim(),
+      nextStep: j.nextStep.trim(),
+      outstandingWorks: j.outstandingWorks.trim(),
       status: j.status || null,
     }));
     const line = (j: typeof jobs[number]) => ({ jobId: j.jobId, jobNumber: j.jobNumber || j.label, address: j.address });

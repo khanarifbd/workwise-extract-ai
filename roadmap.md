@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Add guided EOD job fields and Outstanding works; phone-to-Genie sending, reload, update, search and mark-as-read tested; examples captured (needs publishing).
+
 - [x] Basildon Genie fails to appear (stuck loading spinner on a deleted roadmap link)
 - [x] Doors category in Basildon with collapsible sub-jobs (each a full job)
 - [x] Search for errors and fix (endless spinner, button-inside-button in trade columns)

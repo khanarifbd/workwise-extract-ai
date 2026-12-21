@@ -80,7 +80,20 @@ const ReportRow = ({ report, open, onToggle, onRead }: {
                       {j.status === 'not_finished' && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">Not finished</span>}
                     </div>
                     {j.address && <p className="text-xs text-muted-foreground">{j.address}</p>}
-                    {j.note && <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">{j.note}</p>}
+                    <dl className="mt-2 space-y-2 text-sm">
+                      {[
+                        ['Description', j.description],
+                        ['Status', j.status === 'finished' ? 'Finished' : j.status === 'not_finished' ? 'Not finished' : 'Not specified'],
+                        ['Work carried out', j.note],
+                        ['Next step', j.nextStep],
+                        ['Outstanding works', j.outstandingWorks],
+                      ].map(([title, text]) => text ? (
+                        <div key={title}>
+                          <dt className="text-xs font-semibold text-muted-foreground">{title}</dt>
+                          <dd className="whitespace-pre-wrap leading-relaxed text-foreground/90">{text}</dd>
+                        </div>
+                      ) : null)}
+                    </dl>
                   </li>
                 ))}
               </ul>

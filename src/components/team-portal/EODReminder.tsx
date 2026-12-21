@@ -424,16 +424,49 @@ export const EODReminder = ({
                               <Trash2 className="h-4 w-4" />
                             </button>
                           </div>
-                          <div className="mb-2 flex gap-2">
+                          <label htmlFor={`eod-description-${j.key}`} className="mb-1 block text-sm font-semibold">Description</label>
+                          <p className="mb-1 text-xs text-muted-foreground">What was this job about?</p>
+                          <Textarea
+                            id={`eod-description-${j.key}`}
+                            value={j.description || ''}
+                            onChange={(e) => setJob(j.key, { description: e.target.value })}
+                            placeholder="e.g. Replace the entrance fire door"
+                            maxLength={4000}
+                            className="mb-3 min-h-[72px] bg-background text-base"
+                          />
+                          <p className="mb-1 text-sm font-semibold">Status</p>
+                          <p className="mb-1 text-xs text-muted-foreground">Is this job finished or still open?</p>
+                          <div className="mb-3 flex gap-2" role="group" aria-label={`Status for ${eodJobTitle(j)}`}>
                             {statusChip(j, 'finished', 'Finished', 'border-emerald-600 bg-emerald-600 text-white')}
                             {statusChip(j, 'not_finished', 'Not finished', 'border-amber-500 bg-amber-500 text-white')}
                           </div>
+                          <label htmlFor={`eod-note-${j.key}`} className="mb-1 block text-sm font-semibold">Work carried out</label>
+                          <p className="mb-1 text-xs text-muted-foreground">Briefly say what you did today.</p>
                           <Textarea
                             id={`eod-note-${j.key}`}
                             value={j.note}
                             onChange={(e) => setJob(j.key, { note: e.target.value })}
-                            placeholder={j.status === 'not_finished' ? 'Why is it not finished? What is needed?' : 'What was done on this job?'}
-                            aria-label={`Notes for ${eodJobTitle(j)}`}
+                            placeholder="e.g. Hung the door and fitted the closer"
+                            maxLength={4000}
+                            className="mb-3 min-h-[72px] bg-background text-base"
+                          />
+                          <label htmlFor={`eod-next-${j.key}`} className="mb-1 block text-sm font-semibold">Next step</label>
+                          <p className="mb-1 text-xs text-muted-foreground">What needs to happen next, and who needs to help?</p>
+                          <Textarea
+                            id={`eod-next-${j.key}`}
+                            value={j.nextStep || ''}
+                            onChange={(e) => setJob(j.key, { nextStep: e.target.value })}
+                            placeholder="e.g. Return tomorrow once the seals arrive"
+                            maxLength={4000}
+                            className="mb-3 min-h-[72px] bg-background text-base"
+                          />
+                          <label htmlFor={`eod-outstanding-${j.key}`} className="mb-1 block text-sm font-semibold">Outstanding works</label>
+                          <p className="mb-1 text-xs text-muted-foreground">List any work still to be completed. Leave blank if none.</p>
+                          <Textarea
+                            id={`eod-outstanding-${j.key}`}
+                            value={j.outstandingWorks || ''}
+                            onChange={(e) => setJob(j.key, { outstandingWorks: e.target.value })}
+                            placeholder="e.g. Fit intumescent seals and complete final checks"
                             maxLength={4000}
                             className="min-h-[72px] bg-background text-base"
                           />

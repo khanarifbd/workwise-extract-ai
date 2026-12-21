@@ -9,6 +9,16 @@ const report = (over: Partial<EodReport>): EodReport => ({
 });
 
 describe('End of Day report rules', () => {
+  it('keeps each guided field separately when sending and accepts a next-step note', () => {
+    const draft = { ...emptyEodDraft('Sam'), signedOffBy: 'Sam', jobNotes: [job({ note: '', description: ' Fire door ', nextStep: ' Order seals ', outstandingWorks: ' Fit seals ' })] };
+    expect(eodProblems(draft)).toEqual([]);
+    expect(eodPayload(draft).jobNotes[0]).toMatchObject({ description: 'Fire door', note: '', nextStep: 'Order seals', outstandingWorks: 'Fit seals' });
+    expect(eodProblems({ ...draft, jobNotes: [job({ label: '', jobNumber: '', note: '', nextStep: 'Order seals' })] })).toContain('Say which job one of your notes is about.');
+  });
+
+  it('keeps old job notes compatible without new fields', () => {
+    expect(eodPayload({ ...emptyEodDraft('Sam'), signedOffBy: 'Sam', jobNotes: [job()] }).jobNotes[0]).toMatchObject({ note: 'Hung and sealed', description: '', nextStep: '', outstandingWorks: '' });
+  });
   it('needs a name, something written and a sign-off before it can be sent', () => {
     expect(eodProblems(emptyEodDraft())).toEqual([
       'Add your name.', 'Add at least one job or a note about the day.', 'Sign off the report.',
@@ -65,5 +75,6 @@ describe('End of Day reports in the office', () => {
     expect(eodMatches(r, 'sam hinges')).toBe(true);
     expect(eodMatches(r, 'b100')).toBe(true);
     expect(eodMatches(r, 'roof')).toBe(false);
+    expect(eodMatches(report({ job_notes: [job({ nextStep: 'Arrange inspection', outstandingWorks: 'Seals', description: 'Entrance door' })] }), 'inspection seals entrance')).toBe(true);
   });
 });

@@ -12,6 +12,9 @@ export interface EodJobNote {
   address?: string | null;
   label: string;
   note: string;
+  description?: string;
+  nextStep?: string;
+  outstandingWorks?: string;
   status?: EodJobStatus | null;
 }
 
@@ -53,7 +56,8 @@ export const newEodKey = () => `j${Date.now().toString(36)}${(keySeed++).toStrin
 const has = (s?: string | null) => !!s && s.trim() !== '';
 
 /** A job line the operative has not touched at all: it is dropped, not sent. */
-const isBlank = (j: EodJobNote) => !has(j.label) && !has(j.jobNumber) && !has(j.note) && !j.status;
+const hasJobText = (j: EodJobNote) => [j.note, j.description, j.nextStep, j.outstandingWorks].some(has);
+const isBlank = (j: EodJobNote) => !has(j.label) && !has(j.jobNumber) && !hasJobText(j) && !j.status;
 
 /** What still stops the report being sent, in the words shown to the operative. Empty when it can go. */
 export function eodProblems(draft: EodDraft): string[] {
@@ -62,7 +66,7 @@ export function eodProblems(draft: EodDraft): string[] {
   const jobs = draft.jobNotes.filter((j) => !isBlank(j));
   for (const j of jobs) {
     if (!has(j.label) && !has(j.jobNumber)) problems.push('Say which job one of your notes is about.');
-    else if (!has(j.note) && !j.status) problems.push(`Add a note for ${eodJobTitle(j)}, or remove it.`);
+    else if (!hasJobText(j) && !j.status) problems.push(`Add a note for ${eodJobTitle(j)}, or remove it.`);
   }
   if (jobs.length === 0 && !has(draft.generalNotes)) problems.push('Add at least one job or a note about the day.');
   if (!has(draft.signedOffBy)) problems.push('Sign off the report.');
@@ -79,6 +83,9 @@ export function eodPayload(draft: EodDraft) {
       address: j.address?.trim() || null,
       label: (j.label.trim() || j.jobNumber?.trim() || '').slice(0, 300),
       note: j.note.trim(),
+      description: j.description?.trim() || '',
+      nextStep: j.nextStep?.trim() || '',
+      outstandingWorks: j.outstandingWorks?.trim() || '',
       status: j.status || null,
     })),
     generalNotes: draft.generalNotes.trim(),
@@ -146,7 +153,7 @@ export function eodMatches(report: EodReport, search: string): boolean {
   if (!q) return true;
   const text = [
     report.team_name, report.operative_name, report.signed_off_by, report.general_notes, report.productivity_ideas,
-    ...(report.job_notes || []).flatMap((j) => [j.jobNumber, j.label, j.address, j.note]),
+    ...(report.job_notes || []).flatMap((j) => [j.jobNumber, j.label, j.address, j.note, j.description, j.nextStep, j.outstandingWorks]),
   ].filter(Boolean).join(' ').toLowerCase();
   return q.split(/\s+/).every((word) => text.includes(word));
 }
