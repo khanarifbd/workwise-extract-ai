@@ -874,6 +874,19 @@ export const checkDuplicateJobNumber = async (jobNumber: string): Promise<Job | 
   return data ? mapDatabaseJobToJob(data) : null;
 };
 
+// The sub-jobs already under a main job (number and name only).
+export const fetchSubJobSummaries = async (parentJobId: string): Promise<{ jobNumber: string; name: string }[]> => {
+  const { data, error } = await supabase
+    .from('jobs')
+    .select('job_number,name')
+    .eq('parent_job_id', parentJobId)
+    .is('deleted_at', null)
+    .order('job_number')
+    .limit(1000);
+  if (error) throw error;
+  return (data || []).map((r) => ({ jobNumber: r.job_number, name: r.name }));
+};
+
 // Normalize address for comparison (remove extra spaces, normalize case)
 const normalizeAddress = (address: string): string => {
   return address

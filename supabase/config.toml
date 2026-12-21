@@ -123,3 +123,6 @@ verify_jwt = true
 
 [functions.secure-job-notes]
 verify_jwt = false
+
+[functions.parse-sub-job-list]
+verify_jwt = true

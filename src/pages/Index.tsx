@@ -1,5 +1,7 @@
 /* @refresh reset */
 import { nextSubJobNumber } from '@/lib/subJobs';
+import { buildBlankJob, subJobsNotYetAdded, type ImportedMainJob } from '@/lib/subJobImport';
+import type { SubJobImportSummary } from '@/components/SubJobBulkUpload';
 import { useState, useMemo, useEffect, useCallback, lazy, Suspense } from 'react';
 import { useSessionPersistence } from '@/hooks/useSessionPersistence';
 import { useMetricsIntegrity } from '@/hooks/useMetricsIntegrity';
@@ -30,6 +32,7 @@ import { DuplicateJobAlert } from '@/components/DuplicateJobAlert';
 import { CompletedJobsPDFButton } from '@/components/CompletedJobsPDFButton';
 import { CompletedJobInvoicePDFButton } from '@/components/CompletedJobInvoicePDFButton';
 const ManualJobEntry = lazy(() => import('@/components/ManualJobEntry').then(m => ({ default: m.ManualJobEntry })));
+const SubJobBulkUpload = lazy(() => import('@/components/SubJobBulkUpload').then(m => ({ default: m.SubJobBulkUpload })));
 const PasteJobEntry = lazy(() => import('@/components/PasteJobEntry').then(m => ({ default: m.PasteJobEntry })));
 import { OverdueJobsDashboard } from '@/components/OverdueJobsDashboard';
 
@@ -49,7 +52,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
-import { BarChart3, ChevronDown, ChevronRight, ChevronUp, Loader2, Images, PenLine, CalendarDays, X as XIcon, ClipboardPaste, Sparkles } from 'lucide-react';
+import { BarChart3, ChevronDown, ChevronRight, ChevronUp, Loader2, Images, PenLine, CalendarDays, X as XIcon, ClipboardPaste, Sparkles, ListTree } from 'lucide-react';
 const MaterialsReportModal = lazy(() => import('@/components/MaterialsReportModal').then(m => ({ default: m.MaterialsReportModal })));
 import { isAfter, isBefore, startOfDay, endOfDay, format, parseISO, isValid } from 'date-fns';
 import { cn } from '@/lib/utils';
@@ -64,7 +67,7 @@ import { useFuzzySearch } from '@/hooks/useFuzzySearch';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useTradeBookedJobs, TradeBookingInfo } from '@/hooks/useTradeBookedJobs';
 
-import { extractPDFWithAI, extractImageWithAI, checkDuplicateJobNumber, extractInsulationJobsFromDocument, findExistingJobByAddressOrNumber, mergeJobData, validateAndFixInsulationJob, checkInsulationDuplicates } from '@/lib/api';
+import { extractPDFWithAI, extractImageWithAI, checkDuplicateJobNumber, extractInsulationJobsFromDocument, findExistingJobByAddressOrNumber, mergeJobData, validateAndFixInsulationJob, checkInsulationDuplicates, fetchSubJobSummaries } from '@/lib/api';
 import { extractTextFromPDF } from '@/lib/pdfUtils';
 import { supabase } from '@/integrations/supabase/client';
 // Lazy-loaded: jsPDF, autoTable, ExcelJS - imported dynamically when needed
@@ -126,6 +129,7 @@ const Index = () => {
   const [showBulkUpload, setShowBulkUpload] = useState(false);
   const [bulkUploadInitialFiles, setBulkUploadInitialFiles] = useState<Array<{ file: File; type: FileType }>>([]);
   const [showManualEntry, setShowManualEntry] = useState(false);
+  const [showSubJobUpload, setShowSubJobUpload] = useState(false);
   const [showPasteEntry, setShowPasteEntry] = useState(() => {
     try { return sessionStorage.getItem('pasteJobEntry_open') === '1'; } catch { return false; }
   });
@@ -628,6 +632,90 @@ const Index = () => {
         taken.push(jobNumber);
       }
     }
+  };
+
+  // Bulk upload of main jobs with their sub-jobs. A main job whose number is
+  // already in this category is reused and only its missing sub-jobs are added.
+  const handleImportSubJobs = async (
+    imported: ImportedMainJob[],
+    onProgress: (done: number, total: number) => void,
+  ): Promise<SubJobImportSummary> => {
+    const summary: SubJobImportSummary = { mainsCreated: 0, mainsReused: 0, subsCreated: 0, subsSkipped: 0, problems: [] };
+    const total = imported.reduce((n, m) => n + 1 + m.subJobs.length, 0);
+    let done = 0;
+    const tick = (n = 1) => { done += n; onProgress(done, total); };
+    const stamp = Date.now().toString().slice(-6);
+
+    for (const [index, main] of imported.entries()) {
+      const title = main.jobNumber || main.address || `Main job ${index + 1}`;
+      let parent: Job | null = null;
+      let existingSubs: { jobNumber: string; name: string }[] = [];
+      try {
+        const existing = main.jobNumber ? await checkDuplicateJobNumber(main.jobNumber) : null;
+        if (existing) {
+          if (existing.categoryId !== activeCategory || existing.parentJobId) {
+            summary.problems.push(`${title}: this job number is already used by another job, so it was left out.`);
+            tick(1 + main.subJobs.length);
+            continue;
+          }
+          parent = existing;
+          existingSubs = await fetchSubJobSummaries(existing.id);
+          summary.mainsReused++;
+        } else {
+          parent = await addJob(buildBlankJob({
+            jobNumber: main.jobNumber || `JOB-${stamp}-${String(index + 1).padStart(2, '0')}`,
+            name: main.name || 'Unknown',
+            address: main.address,
+            phoneNumber: main.phoneNumber,
+            description: main.description,
+            // The sub-jobs are the doors themselves: no automatic scan, which
+            // would add a second, linked door job for the same address.
+          }), { skipTradeScans: true });
+          summary.mainsCreated++;
+        }
+      } catch (error) {
+        console.error('Sub-job import: main job failed', title, error);
+        summary.problems.push(`${title}: the main job could not be created.`);
+        tick(1 + main.subJobs.length);
+        continue;
+      }
+      tick();
+
+      const toAdd = subJobsNotYetAdded(main.subJobs, existingSubs.map(s => s.name));
+      const skipped = main.subJobs.length - toAdd.length;
+      summary.subsSkipped += skipped;
+      if (skipped) tick(skipped);
+      const taken = existingSubs.map(s => s.jobNumber);
+      for (const sub of toAdd) {
+        try {
+          // Another user may have taken the number a moment ago: move on to the next.
+          for (let attempt = 0; attempt < 5; attempt++) {
+            const jobNumber = nextSubJobNumber(parent.jobNumber, taken);
+            taken.push(jobNumber);
+            try {
+              await addJob(buildBlankJob({
+                jobNumber,
+                name: sub.name,
+                address: parent.address,
+                phoneNumber: parent.phoneNumber,
+                description: sub.description,
+                dateIssued: parent.dateIssued,
+                parentJobId: parent.id,
+              }), { skipTradeScans: true });
+              summary.subsCreated++;
+              break;
+            } catch (error) {
+              if ((error as any)?.code !== 'DUPLICATE_JOB_NUMBER' || attempt === 4) throw error;
+            }
+          }
+        } catch (error) {
+          console.error('Sub-job import: sub-job failed', title, sub.name, error);
+          summary.problems.push(`${title}: "${sub.name}" could not be created.`);
+        }
+        tick();
+      }
+    }
+    return summary;
   };
 
   const handleDeleteJob = async (jobId: string) => {
@@ -1585,7 +1673,7 @@ const Index = () => {
         {canEdit && (
           <section 
             className="bg-section-upload border border-border rounded-lg overflow-hidden"
-            style={{ maxHeight: uploadExpanded ? '380px' : '48px' }}
+            style={{ maxHeight: uploadExpanded ? (activeCategoryInfo?.allowsSubJobs ? '470px' : '380px') : '48px' }}
           >
             <button
               onClick={() => setUploadExpanded(!uploadExpanded)}
@@ -1620,6 +1708,18 @@ const Index = () => {
                   <ClipboardPaste className="w-4 h-4" />
                   Paste Job Details (AI extract)
                 </Button>
+
+                {activeCategoryInfo?.allowsSubJobs && (
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    onClick={() => setShowSubJobUpload(true)}
+                    className="w-full gap-2 font-medium border-amber-500/60 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
+                  >
+                    <ListTree className="w-4 h-4" />
+                    Upload job list with {activeCategoryInfo.slug === 'doors' ? 'doors' : 'sub-jobs'} (Excel or PDF)
+                  </Button>
+                )}
                 
                 {/* Divider */}
                 <div className="relative">
@@ -2025,6 +2125,16 @@ const Index = () => {
           await handleBulkJobsExtracted(jobs);
         }}
       />
+
+      {showSubJobUpload && activeCategoryInfo?.allowsSubJobs && (
+        <SubJobBulkUpload
+          isOpen={showSubJobUpload}
+          onOpenChange={setShowSubJobUpload}
+          label={activeCategoryInfo.slug === 'doors' ? 'door' : 'sub-job'}
+          categoryName={activeCategoryInfo.name}
+          onImport={handleImportSubJobs}
+        />
+      )}
 
       {duplicateCheck && (
         <DuplicateJobAlert

@@ -295,13 +295,14 @@ export const useJobs = (categoryId?: string, options?: { enabled?: boolean }) =>
     };
   }, [categoryId, enabled, loadJobs, debouncedReload]);
 
-  const addJob = async (job: Omit<Job, 'id'>) => {
+  const addJob = async (job: Omit<Job, 'id'>, options?: { skipTradeScans?: boolean }) => {
     try {
       const newJob = await createJob(job, categoryId);
       setJobs(prev => [newJob, ...prev]);
       // Fire-and-forget automatic trade scans (Fan / Roof / Floor / Loft-Insulation).
       // Reports findings on the job row; no folder/linked-job creation.
-      runAutoTradeScans(newJob).catch(err => console.warn('auto-scan failed', err));
+      // A bulk upload skips them for its sub-jobs so it does not fire hundreds at once.
+      if (!options?.skipTradeScans) runAutoTradeScans(newJob).catch(err => console.warn('auto-scan failed', err));
       return newJob;
     } catch (error) {
       console.error('Error adding job:', error);
