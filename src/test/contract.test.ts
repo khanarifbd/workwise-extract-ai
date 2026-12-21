@@ -4,8 +4,13 @@ import { getActiveContract, storeActiveContract, isInActiveContract, getContract
 describe('contract selection', () => {
   beforeEach(() => { sessionStorage.clear(); localStorage.clear(); });
 
-  it('starts in NPH when nothing has been chosen', () => {
-    expect(getActiveContract()).toBe('nph');
+  it('always opens on Basildon when nothing has been chosen in this tab', () => {
+    expect(getActiveContract()).toBe('basildon');
+  });
+
+  it('opens on Basildon even if NPH was used last time in another tab', () => {
+    localStorage.setItem('genie.contract', 'nph');
+    expect(getActiveContract()).toBe('basildon');
   });
 
   it('Basildon is titled "Basildon Genie"', () => {
@@ -22,9 +27,8 @@ describe('contract selection', () => {
     expect(isInActiveContract({})).toBe(true);
   });
 
-  it("a tab's own choice wins over the saved default", () => {
-    localStorage.setItem('genie.contract', 'basildon');
-    sessionStorage.setItem('genie.contract', 'nph');
+  it('NPH stays on screen in the tab where it was picked', () => {
+    storeActiveContract('nph');
     expect(getActiveContract()).toBe('nph');
   });
 });

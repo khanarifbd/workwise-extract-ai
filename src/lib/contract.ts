@@ -13,32 +13,33 @@ export const CONTRACTS: { id: ContractId; name: string; title: string }[] = [
 ];
 
 const STORAGE_KEY = 'genie.contract';
-const DEFAULT_CONTRACT: ContractId = 'nph';
+// The Genie always opens on the current contract; NPH is only shown after
+// someone picks it, and only for that browser tab.
+const DEFAULT_CONTRACT: ContractId = 'basildon';
 
 export const isContractId = (v: unknown): v is ContractId =>
   CONTRACTS.some((c) => c.id === v);
 
-const read = (store: 'sessionStorage' | 'localStorage'): ContractId | null => {
+const readTabChoice = (): ContractId | null => {
   try {
-    const v = window[store].getItem(STORAGE_KEY);
+    const v = window.sessionStorage.getItem(STORAGE_KEY);
     return isContractId(v) ? v : null;
   } catch {
     return null;
   }
 };
 
-/** The contract this browser tab is working in. The tab's own choice wins, so
- *  two tabs can show different contracts without affecting each other. */
+/** The contract this browser tab is working in: Basildon, unless NPH was
+ *  picked in this tab. A newly opened Genie never starts on NPH. */
 export const getActiveContract = (): ContractId =>
-  read('sessionStorage') ?? read('localStorage') ?? DEFAULT_CONTRACT;
+  readTabChoice() ?? DEFAULT_CONTRACT;
 
 export const getContractInfo = (id: unknown = getActiveContract()) =>
   CONTRACTS.find((c) => c.id === id) ?? CONTRACTS[0];
 
-/** Remember the choice for this tab and as the default for new tabs. */
+/** Remember the choice for this tab only. */
 export const storeActiveContract = (id: ContractId) => {
   try { window.sessionStorage.setItem(STORAGE_KEY, id); } catch { /* ignore */ }
-  try { window.localStorage.setItem(STORAGE_KEY, id); } catch { /* ignore */ }
 };
 
 /** Switch contract and reload, so no job, count or cached list from the other
