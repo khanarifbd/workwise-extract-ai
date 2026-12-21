@@ -11,6 +11,16 @@ const naturalCompare = (a: string, b: string) =>
  *  each of them. Top-level order is kept; sub-jobs are in job-number order.
  *  A sub-job whose main job is not in the list (filtered out by a search or a
  *  tab) is shown at the top level so it can never disappear. */
+/** What one sub-job is called in a category: "door" in FRA DOORS, "action"
+ *  in FRA ACTION, otherwise the fallback. */
+export function subJobWordFor(category: { slug?: string; name?: string } | null | undefined, fallback = 'sub-job'): string {
+  const text = `${category?.slug ?? ''} ${category?.name ?? ''}`.toLowerCase();
+  if (text.includes('door')) return 'door';
+  if (text.includes('action')) return 'action';
+  if (text.includes('window')) return 'window';
+  return fallback;
+}
+
 export function groupSubJobs<T extends Row>(jobs: T[]): { topLevel: T[]; childrenOf: Map<string, T[]> } {
   const ids = new Set(jobs.map((j) => j.id));
   const topLevel: T[] = [];

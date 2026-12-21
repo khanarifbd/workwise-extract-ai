@@ -27,13 +27,11 @@ interface CategoryTabsProps {
   categories: Category[];
   activeCategory: string | null;
   onCategoryChange: (categoryId: string) => void;
-  onAddCategory: (name: string, color: string) => Promise<any>;
-  onUpdateCategory: (id: string, updates: { name?: string; color?: string }) => Promise<void>;
+  onAddCategory: (name: string, color: string, allowsSubJobs?: boolean) => Promise<any>;
+  onUpdateCategory: (id: string, updates: { name?: string; color?: string; allowsSubJobs?: boolean }) => Promise<void>;
   onDeleteCategory: (id: string) => Promise<void>;
 }
 
-// Categories whose title is drawn large and bold
-const MAIN_CATEGORY_SLUGS = ['dm-jobs', 'a--a', 'a-a', 'fans', 'doors'];
 
 const PRESET_COLORS = [
   '#F97316', '#3B82F6', '#10B981', '#8B5CF6', '#EC4899',
@@ -54,11 +52,14 @@ export const CategoryTabs = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState('');
+  const [newSubJobs, setNewSubJobs] = useState(false);
+  const [editSubJobs, setEditSubJobs] = useState(false);
 
   const handleAdd = async () => {
     if (!newName.trim()) return;
-    await onAddCategory(newName.trim(), newColor);
+    await onAddCategory(newName.trim(), newColor, newSubJobs);
     setNewName('');
+    setNewSubJobs(false);
     setNewColor('#3B82F6');
     setShowAddDialog(false);
   };
@@ -67,11 +68,12 @@ export const CategoryTabs = ({
     setEditingId(cat.id);
     setEditName(cat.name);
     setEditColor(cat.color);
+    setEditSubJobs(!!cat.allowsSubJobs);
   };
 
   const saveEdit = async () => {
     if (!editingId || !editName.trim()) return;
-    await onUpdateCategory(editingId, { name: editName.trim(), color: editColor });
+    await onUpdateCategory(editingId, { name: editName.trim(), color: editColor, allowsSubJobs: editSubJobs });
     setEditingId(null);
   };
 
@@ -100,7 +102,16 @@ export const CategoryTabs = ({
                   />
                 ))}
               </div>
-              <Button size="icon" variant="ghost" className="h-6 w-6" onClick={saveEdit}>
+              <label className="flex items-center gap-1.5 px-1 text-xs whitespace-nowrap cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-primary"
+                  checked={editSubJobs}
+                  onChange={(e) => setEditSubJobs(e.target.checked)}
+                />
+                Sub-jobs
+              </label>
+              <Button size="icon" variant="ghost" className="h-6 w-6" aria-label="Save category" onClick={saveEdit}>
                 <Check className="w-3.5 h-3.5" />
               </Button>
               <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setEditingId(null)}>
@@ -111,9 +122,8 @@ export const CategoryTabs = ({
             <button
               className={cn(
                 "flex items-center gap-2 rounded-lg font-medium transition-all whitespace-nowrap",
-                MAIN_CATEGORY_SLUGS.includes(cat.slug)
-                  ? "px-5 py-2.5 text-base font-semibold"
-                  : "px-4 py-2 text-sm",
+                // Every category title is the same size and weight.
+                "px-5 py-2.5 text-base font-semibold",
                 activeCategory === cat.id
                   ? "text-white shadow-md"
                   : "bg-muted/50 text-muted-foreground hover:bg-muted"
@@ -122,10 +132,7 @@ export const CategoryTabs = ({
               onClick={() => onCategoryChange(cat.id)}
             >
               <span
-                className={cn(
-                  "rounded-full flex-shrink-0",
-                  MAIN_CATEGORY_SLUGS.includes(cat.slug) ? "w-3 h-3" : "w-2.5 h-2.5"
-                )}
+                className="rounded-full flex-shrink-0 w-3 h-3"
                 style={{ backgroundColor: cat.color }}
               />
               {cat.name}
@@ -138,6 +145,7 @@ export const CategoryTabs = ({
                 size="icon"
                 variant="secondary"
                 className="h-5 w-5 rounded-full"
+                aria-label={`Edit ${cat.name}`}
                 onClick={(e) => { e.stopPropagation(); startEdit(cat); }}
               >
                 <Edit2 className="w-2.5 h-2.5" />
@@ -206,6 +214,20 @@ export const CategoryTabs = ({
                 />
               ))}
             </div>
+            <label className="flex items-start gap-2 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-primary"
+                checked={newSubJobs}
+                onChange={(e) => setNewSubJobs(e.target.checked)}
+              />
+              <span>
+                <span className="font-medium">Main jobs with sub-jobs</span>
+                <span className="block text-xs text-muted-foreground">
+                  For work such as doors or fire-risk actions: one main job per address, with each door or action as its own job folded underneath. Also adds the job list upload (Excel or PDF).
+                </span>
+              </span>
+            </label>
             <Button onClick={handleAdd} className="w-full" disabled={!newName.trim()}>
               Create Category
             </Button>

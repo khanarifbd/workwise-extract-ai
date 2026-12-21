@@ -8,6 +8,9 @@ import type { Job } from '@/types/job';
 export interface ImportedSubJob {
   name: string;
   description: string;
+  /** Everything else the list says about this one (costs, codes, flags):
+   *  kept as office notes, which operatives do not see. */
+  notes?: string;
 }
 
 export interface ImportedMainJob {
@@ -22,18 +25,26 @@ export interface ImportedMainJob {
 type Field = 'jobNumber' | 'address' | 'name' | 'phoneNumber' | 'mainDescription' | 'subName' | 'subDescription';
 
 const HEADINGS: Record<Field, string[]> = {
-  jobNumber: ['job number', 'job no', 'job num', 'job ref', 'job reference', 'job', 'order', 'order no', 'order number', 'works order', 'works order no', 'wo', 'wo number', 'ref', 'reference', 'main job', 'main job number'],
-  address: ['address', 'property', 'property address', 'site', 'site address', 'location address'],
-  name: ['tenant', 'tenant name', 'name', 'resident', 'customer', 'customer name', 'contact', 'contact name', 'occupier'],
+  jobNumber: ['job number', 'job no', 'job num', 'job ref', 'job reference', 'job', 'order', 'order no', 'order number', 'works order', 'works order no', 'wo', 'wo number', 'ref', 'reference', 'main job', 'main job number', 'job id', 'action no', 'action number', 'action ref'],
+  address: ['address', 'property', 'property address', 'site', 'site address', 'location address', 'address first line', 'address line 1', 'address 1', 'first line of address', 'block address'],
+  name: ['tenant', 'tenant name', 'name', 'resident', 'customer', 'customer name', 'contact', 'contact name', 'occupier', 'block', 'block name', 'block source label', 'scheme', 'building'],
   phoneNumber: ['phone', 'phone number', 'tel', 'tel no', 'telephone', 'mobile', 'contact number', 'contact no'],
   mainDescription: ['main description', 'main job description', 'job description', 'overall description', 'overall works', 'overall job', 'description of works', 'summary', 'summary of works'],
   subName: ['door', 'door ref', 'door no', 'door number', 'door location', 'door name', 'sub job', 'subjob', 'sub job name', 'sub job ref', 'item', 'item name', 'location', 'unit', 'element'],
-  subDescription: ['door description', 'door works', 'sub job description', 'sub job works', 'works', 'works required', 'work required', 'item description', 'details', 'door details', 'sub job details', 'scope'],
+  subDescription: ['door description', 'door works', 'sub job description', 'sub job works', 'works', 'works required', 'work required', 'item description', 'details', 'door details', 'sub job details', 'scope', 'scope extracted', 'scope of works', 'scope of work', 'action', 'actions', 'action required', 'remedial action', 'task', 'recommendation'],
 };
 
 const clean = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const normHeading = (v: unknown) => clean(v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const key = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+/** "1-11 Rokells / 19/08/2025" and "1 - 11 rokells" are the same address: a
+ *  trailing slash or date is a note on the row, not part of the address. */
+export const cleanAddress = (v: unknown) => clean(v).replace(/\s*\/\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4})?\s*$/, '').trim();
+export const addressKey = (v: unknown) => key(cleanAddress(v));
+
+const NOT_GIVEN = new Set(['notstated', 'na', 'none', 'unknown', 'tbc', 'notknown', 'notgiven']);
+const given = (v: string) => (NOT_GIVEN.has(key(v)) ? '' : v);
 
 const mapHeadings = (row: string[]): Partial<Record<Field, number>> => {
   const cols: Partial<Record<Field, number>> = {};
@@ -42,8 +53,10 @@ const mapHeadings = (row: string[]): Partial<Record<Field, number>> => {
     const h = normHeading(cell);
     if (!h) return;
     if (h === 'description' || h === 'desc') { plainDescriptions.push(index); return; }
+    // "Block (source label)" also counts as "Block".
+    const plain = normHeading(clean(cell).replace(/\([^)]*\)/g, ' '));
     for (const field of Object.keys(HEADINGS) as Field[]) {
-      if (cols[field] === undefined && HEADINGS[field].includes(h)) { cols[field] = index; return; }
+      if (cols[field] === undefined && (HEADINGS[field].includes(h) || (plain && HEADINGS[field].includes(plain)))) { cols[field] = index; return; }
     }
   });
   // A plain "Description" column describes the sub-job when the sheet has a
@@ -72,12 +85,12 @@ export function normaliseImportedJobs(input: Partial<ImportedMainJob>[], label =
   const byKey = new Map<string, ImportedMainJob>();
   for (const raw of input || []) {
     const jobNumber = clean(raw?.jobNumber);
-    const address = clean(raw?.address);
+    const address = cleanAddress(raw?.address);
     const subs = (Array.isArray(raw?.subJobs) ? raw!.subJobs! : [])
-      .map((s) => ({ name: clean(s?.name), description: String(s?.description ?? '').trim() }))
+      .map((s) => ({ name: clean(s?.name), description: String(s?.description ?? '').trim(), ...(s?.notes ? { notes: String(s.notes).trim() } : {}) }))
       .filter((s) => s.name || s.description);
     if (!jobNumber && !address && subs.length === 0) continue;
-    const k = jobNumber ? `n:${key(jobNumber)}` : address ? `a:${key(address)}` : '';
+    const k = jobNumber ? `n:${key(jobNumber)}` : address ? `a:${addressKey(address)}` : '';
     let main = k ? byKey.get(k) : undefined;
     if (!main) {
       main = { jobNumber, address, name: '', phoneNumber: '', description: '', subJobs: [] };
@@ -85,7 +98,7 @@ export function normaliseImportedJobs(input: Partial<ImportedMainJob>[], label =
       if (k) byKey.set(k, main);
     }
     main.address ||= address;
-    main.name ||= clean(raw?.name);
+    main.name ||= given(clean(raw?.name));
     main.phoneNumber ||= clean(raw?.phoneNumber);
     main.description ||= String(raw?.description ?? '').trim();
     for (const s of subs) main.subJobs.push(s);
@@ -113,13 +126,48 @@ export function parseSubJobRows(rows: unknown[][], label = 'door'): { recognised
   if (headerIndex < 0) return { recognised: false, jobs: [] };
 
   const get = (row: string[], field: Field) => (cols[field] === undefined ? '' : row[cols[field]!] ?? '');
+  const data = text.slice(headerIndex + 1).filter((row) => row.some(Boolean));
+
+  // Columns we have no place for (costs, codes, review flags) are kept with
+  // the sub-job as office notes, under their own headings.
+  const used = new Set(Object.values(cols));
+  const extras = text[headerIndex].map((heading, index) => ({ heading, index })).filter((c) => c.heading && !used.has(c.index));
+  const notesOf = (row: string[], listedAddress = '') => [
+    ...(listedAddress && listedAddress !== cleanAddress(listedAddress) ? [`Address as listed: ${listedAddress}`] : []),
+    ...extras.filter((c) => row[c.index]).map((c) => `${c.heading}: ${row[c.index]}`),
+  ].join('\n');
+
+  // A list with a different reference on every row, where addresses repeat,
+  // is one row per sub-job: the address is the main job and the reference
+  // belongs to the sub-job.
+  const numbers = data.map((row) => key(get(row, 'jobNumber')));
+  const addresses = data.map((row) => addressKey(get(row, 'address')));
+  const refPerRow = cols.subName === undefined && cols.jobNumber !== undefined && cols.address !== undefined
+    && data.length > 1
+    && numbers.every(Boolean) && new Set(numbers).size === data.length
+    && new Set(addresses.filter(Boolean)).size < addresses.filter(Boolean).length;
+  if (refPerRow) {
+    const perRow = data.map((row) => {
+      const reference = get(row, 'jobNumber');
+      return {
+        jobNumber: '',
+        // A row with no address is filed under its block or tenant name.
+        address: get(row, 'address') || given(get(row, 'name')) || 'Address not given',
+        name: get(row, 'name'),
+        phoneNumber: get(row, 'phoneNumber'),
+        description: get(row, 'mainDescription'),
+        subJobs: [{ name: /^\d+$/.test(reference) ? `Job ${reference}` : reference, description: get(row, 'subDescription'), notes: notesOf(row, get(row, 'address')) }],
+      };
+    });
+    return { recognised: true, jobs: normaliseImportedJobs(perRow, label) };
+  }
+
   const raw: Partial<ImportedMainJob>[] = [];
   let current: Partial<ImportedMainJob> | null = null;
-  for (const row of text.slice(headerIndex + 1)) {
-    if (row.every((c) => !c)) continue;
+  for (const row of data) {
     const jobNumber = get(row, 'jobNumber');
     const address = get(row, 'address');
-    const sub = { name: get(row, 'subName'), description: get(row, 'subDescription') };
+    const sub = { name: get(row, 'subName'), description: get(row, 'subDescription'), notes: notesOf(row) };
     const hasSub = !!(sub.name || sub.description);
     if (!jobNumber && !address) {
       // Continues the main job on the row above.

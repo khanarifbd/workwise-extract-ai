@@ -1,5 +1,6 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import PDFWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import type { PdfPageItems } from './pdfTable';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = PDFWorker;
 
@@ -76,3 +77,26 @@ export const extractPdfLinesByPage = async (file: File): Promise<string[]> => {
   }
   return pages;
 };
+
+/** Every piece of text in a PDF with its position, page by page: what
+ *  `stitchTiledPages` needs to rebuild a spreadsheet saved as a PDF. */
+export const extractPdfItemsByPage = async (file: File): Promise<PdfPageItems[]> => {
+  const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+  const pages: PdfPageItems[] = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const height = page.getViewport({ scale: 1 }).height;
+    const content = await page.getTextContent();
+    pages.push({
+      height,
+      items: (content.items as any[])
+        .filter((it) => typeof it.str === 'string')
+        .map((it) => ({ str: it.str as string, x: it.transform[4] as number, y: height - (it.transform[5] as number), w: (it.width as number) || 0 })),
+    });
+  }
+  return pages;
+};
+
+/** Number of pages, without reading them. */
+export const countPdfPages = async (file: File): Promise<number> =>
+  (await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise).numPages;

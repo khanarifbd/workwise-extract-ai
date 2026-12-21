@@ -299,7 +299,8 @@ export const useJobs = (categoryId?: string, options?: { enabled?: boolean }) =>
   const addJob = async (job: Omit<Job, 'id'>, options?: { skipTradeScans?: boolean }) => {
     try {
       const newJob = await createJob(job, categoryId);
-      setJobs(prev => [newJob, ...prev]);
+      // The live feed may already have added it a moment earlier.
+      setJobs(prev => prev.some(j => j.id === newJob.id) ? prev : [newJob, ...prev]);
       // Fire-and-forget automatic trade scans (Fan / Roof / Floor / Loft-Insulation).
       // Reports findings on the job row; no folder/linked-job creation.
       // A bulk upload skips them for its sub-jobs so it does not fire hundreds at once.

@@ -28,6 +28,8 @@ interface PasteJobEntryProps {
    * pipe through the existing duplicate-detection / bulk-create flow.
    */
   onJobsReady: (jobs: Omit<Job, 'id'>[]) => Promise<void> | void;
+  /** Text to start from, such as the rows of an uploaded spreadsheet. */
+  initialText?: string;
 }
 
 const buildJob = (e: ExtractedJob): Omit<Job, 'id'> => ({
@@ -80,7 +82,7 @@ const buildJob = (e: ExtractedJob): Omit<Job, 'id'> => ({
 const TEXT_KEY = 'pasteJobEntry_text';
 const EXTRACTED_KEY = 'pasteJobEntry_extracted';
 
-export const PasteJobEntry = ({ isOpen, onOpenChange, onJobsReady }: PasteJobEntryProps) => {
+export const PasteJobEntry = ({ isOpen, onOpenChange, onJobsReady, initialText }: PasteJobEntryProps) => {
   const { toast } = useToast();
   const [pastedText, setPastedText] = useState<string>(() => {
     try { return sessionStorage.getItem(TEXT_KEY) || ''; } catch { return ''; }
@@ -94,6 +96,13 @@ export const PasteJobEntry = ({ isOpen, onOpenChange, onJobsReady }: PasteJobEnt
     } catch { return null; }
   });
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!initialText) return;
+    setPastedText(initialText);
+    setExtracted(null);
+    setError(null);
+  }, [initialText]);
 
   // Persist on change so a tab-bounce / remount doesn't lose work
   useEffect(() => {

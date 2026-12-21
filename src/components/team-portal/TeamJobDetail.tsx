@@ -1,3 +1,4 @@
+import { teamVisibleNotes } from '@/lib/officeNotes';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { AwaitingTradeModal } from './AwaitingTradeModal';
 import { Job, JobStatus, JOB_STATUS_OPTIONS, WorkItem } from '@/types/job';
@@ -1067,11 +1068,11 @@ export const TeamJobDetail = ({
                 )}
 
                 {/* Progressor Notes — visible to teams under the description */}
-                {(job as any).privateNotes && (
+                {teamVisibleNotes((job as any).privateNotes) && (
                   <div className="pt-2 border-t">
                     <p className="text-xs text-progressor font-semibold mb-1">📝 Progressor Notes</p>
                     <div className="bg-progressor/5 border border-progressor/30 p-2 rounded text-xs sm:text-sm whitespace-pre-wrap max-h-40 overflow-y-auto text-progressor font-medium">
-                      {(job as any).privateNotes}
+                      {teamVisibleNotes((job as any).privateNotes)}
                     </div>
                   </div>
                 )}

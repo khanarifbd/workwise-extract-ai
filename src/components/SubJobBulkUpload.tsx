@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle, CheckCircle2, ChevronDown, ChevronRight, CornerDownRight, Download, Eye,
   FileSpreadsheet, FileText, Loader2, Plus, Trash2, Upload,
@@ -9,9 +9,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { Progress } from '@/components/ui/progress';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { supabase } from '@/integrations/supabase/client';
-import { extractPdfLinesByPage } from '@/lib/pdfUtils';
+import { extractPdfItemsByPage, extractPdfLinesByPage } from '@/lib/pdfUtils';
+import { stitchTiledPages } from '@/lib/pdfTable';
+import { readSpreadsheetRows, rowsToText } from '@/lib/spreadsheet';
 import {
-  ImportedMainJob, chunkText, normaliseImportedJobs, parseCsv, parseSubJobRows,
+  ImportedMainJob, chunkText, normaliseImportedJobs, parseSubJobRows,
   EXAMPLE_HEADINGS, EXAMPLE_ROWS,
 } from '@/lib/subJobImport';
 import { cn } from '@/lib/utils';
@@ -31,29 +33,15 @@ interface SubJobBulkUploadProps {
   label: string;
   categoryName: string;
   onImport: (jobs: ImportedMainJob[], onProgress: (done: number, total: number) => void) => Promise<SubJobImportSummary>;
+  /** Files dropped on the page's main upload box: read straight away. */
+  initialFiles?: File[];
 }
 
 type Step = 'pick' | 'reading' | 'review' | 'creating' | 'done';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-const readSpreadsheet = async (file: File): Promise<string[][]> => {
-  const ExcelJS = (await import('exceljs')).default;
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(await file.arrayBuffer());
-  const sheet = workbook.worksheets.find((ws) => ws.actualRowCount > 0);
-  if (!sheet) return [];
-  const rows: string[][] = [];
-  for (let r = 1; r <= sheet.rowCount; r++) {
-    const row = sheet.getRow(r);
-    const cells: string[] = [];
-    for (let c = 1; c <= sheet.columnCount; c++) cells.push(String(row.getCell(c).text ?? '').trim());
-    rows.push(cells);
-  }
-  return rows;
-};
-
-export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, onImport }: SubJobBulkUploadProps) => {
+export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, onImport, initialFiles }: SubJobBulkUploadProps) => {
   const Label = label.charAt(0).toUpperCase() + label.slice(1);
   const inputRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<Step>('pick');
@@ -108,20 +96,25 @@ export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, on
         const name = file.name.toLowerCase();
         setStatus(`Opening ${file.name}`);
         if (name.endsWith('.pdf') || file.type === 'application/pdf') {
-          const pages = await extractPdfLinesByPage(file);
-          found.push(...(await organiseWithAI(pages.join('\n'), file.name)));
-        } else if (name.endsWith('.xlsx') || name.endsWith('.csv')) {
-          const rows = name.endsWith('.csv') ? parseCsv(await file.text()) : await readSpreadsheet(file);
+          // A spreadsheet saved as a PDF is rebuilt into its table and read
+          // like the spreadsheet itself; any other PDF goes to the AI reader.
+          const table = stitchTiledPages(await extractPdfItemsByPage(file));
+          const direct = table ? parseSubJobRows(table, label) : null;
+          if (direct?.recognised && direct.jobs.length) found.push(...direct.jobs);
+          else {
+            const pages = await extractPdfLinesByPage(file);
+            found.push(...(await organiseWithAI(pages.join('\n'), file.name)));
+          }
+        } else if (name.endsWith('.xlsx') || name.endsWith('.csv') || name.endsWith('.xls')) {
+          const rows = await readSpreadsheetRows(file);
           const direct = parseSubJobRows(rows, label);
           if (direct.recognised) found.push(...direct.jobs);
           else {
             // Headings we do not know: let the AI reader organise the rows.
-            const text = rows.filter((r) => r.some(Boolean)).map((r) => r.join('\t')).join('\n');
+            const text = rowsToText(rows);
             if (text.trim().length < 5) throw new Error(`${file.name} is empty.`);
             found.push(...(await organiseWithAI(text, file.name)));
           }
-        } else if (name.endsWith('.xls')) {
-          throw new Error(`${file.name} is an old-style .xls file. Save it as .xlsx in Excel and upload it again.`);
         } else {
           throw new Error(`${file.name} is not an Excel (.xlsx), CSV or PDF file.`);
         }
@@ -129,7 +122,8 @@ export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, on
       const tidy = normaliseImportedJobs(found, label);
       if (!tidy.length) throw new Error('No jobs were found in that file.');
       setJobs(tidy);
-      setCollapsed(new Set());
+      // A long list opens folded, one line per main job.
+      setCollapsed(tidy.length > 12 ? new Set(tidy.map((_, i) => i)) : new Set());
       setStep('review');
     } catch (e: any) {
       console.error('Sub-job list read failed', e);
@@ -140,6 +134,15 @@ export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, on
       if (inputRef.current) inputRef.current.value = '';
     }
   };
+
+  // Files handed over from the page's main upload box.
+  const handedOver = useRef<File[] | null>(null);
+  useEffect(() => {
+    if (!isOpen || !initialFiles?.length || handedOver.current === initialFiles) return;
+    handedOver.current = initialFiles;
+    void readFiles(initialFiles);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialFiles]);
 
   const showExample = () => {
     setError(null);
@@ -216,7 +219,7 @@ export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, on
               ref={inputRef}
               type="file"
               multiple
-              accept=".xlsx,.csv,.pdf,application/pdf"
+              accept=".xlsx,.xls,.csv,.pdf,application/pdf"
               className="hidden"
               data-testid="sub-job-list-input"
               onChange={(e) => readFiles(Array.from(e.target.files || []))}
@@ -278,7 +281,7 @@ export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, on
                 </table>
               </div>
               <p className="px-3 py-2 border-t border-border text-xs text-muted-foreground">
-                A PDF or a sheet laid out differently is read by the AI reader instead. Either way you check the result before anything is created.
+                A list with one reference per row (for example a Job Number, Address and Scope column) also works: rows that share an address are put under one main job, and any other columns (costs, codes, flags) are kept as office-only notes that the phones do not show. A spreadsheet saved as a PDF is read the same way. Anything laid out differently is read by the AI reader. Either way you check the result before anything is created.
               </p>
             </div>
           </div>
@@ -288,7 +291,7 @@ export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, on
           <div className="flex flex-col items-center gap-3 py-12" role="status">
             <Loader2 className="w-7 h-7 animate-spin text-primary" />
             <p className="text-sm font-medium">{status || 'Reading the list'}</p>
-            <p className="text-xs text-muted-foreground">A long PDF can take a few minutes. Keep this window open.</p>
+            <p className="text-xs text-muted-foreground">A long list can take a few minutes. Keep this window open.</p>
           </div>
         )}
 
@@ -312,7 +315,7 @@ export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, on
               {jobs.map((job, index) => {
                 const isCollapsed = collapsed.has(index);
                 return (
-                  <div key={index} className="rounded-lg border border-border bg-card" data-testid="sub-job-import-main">
+                  <div key={index} className="rounded-lg border border-border bg-card [content-visibility:auto] [contain-intrinsic-size:auto_96px]" data-testid="sub-job-import-main">
                     <div className="flex items-start gap-2 p-3">
                       <button
                         type="button"
@@ -341,8 +344,15 @@ export const SubJobBulkUpload = ({ isOpen, onOpenChange, label, categoryName, on
                         {job.subJobs.map((sub, subIndex) => (
                           <div key={subIndex} className="flex items-start gap-2" data-testid="sub-job-import-sub">
                             <CornerDownRight className="w-4 h-4 mt-2 shrink-0 text-amber-600" />
-                            <Input aria-label={`${Label} name`} placeholder={`${Label} name`} className="h-8 text-sm w-48 shrink-0 bg-background" value={sub.name} onChange={(e) => updateSub(index, subIndex, { name: e.target.value })} />
-                            <Textarea aria-label={`${Label} description`} placeholder="Works for this one" rows={1} className="min-h-8 text-sm bg-background" value={sub.description} onChange={(e) => updateSub(index, subIndex, { description: e.target.value })} />
+                            <Input aria-label={`${Label} name`} placeholder={`${Label} name`} className="h-8 text-sm w-32 sm:w-48 shrink-0 bg-background" value={sub.name} onChange={(e) => updateSub(index, subIndex, { name: e.target.value })} />
+                            <div className="flex-1 min-w-0 space-y-1">
+                              <Textarea aria-label={`${Label} description`} placeholder="Works for this one" rows={1} className="min-h-8 text-sm bg-background" value={sub.description} onChange={(e) => updateSub(index, subIndex, { description: e.target.value })} />
+                              {sub.notes && (
+                                <p className="text-[11px] leading-snug text-muted-foreground" data-testid="sub-job-import-notes">
+                                  <span className="font-medium">Office only (not shown on phones):</span> {sub.notes.split('\n').join(' · ')}
+                                </p>
+                              )}
+                            </div>
                             <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${label}`} disabled={step === 'creating'} onClick={() => updateMain(index, { subJobs: job.subJobs.filter((_, si) => si !== subIndex) })}>
                               <Trash2 className="w-4 h-4" />
                             </Button>

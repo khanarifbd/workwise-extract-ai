@@ -75,7 +75,7 @@ export const useCategories = () => {
     };
   }, []);
 
-  const addCategory = async (name: string, color: string = '#3B82F6') => {
+  const addCategory = async (name: string, color: string = '#3B82F6', allowsSubJobs = false) => {
     // Check if category with this name already exists locally
     const existingCategory = categories.find(
       c => c.name.toLowerCase() === name.toLowerCase()
@@ -94,7 +94,7 @@ export const useCategories = () => {
     
     const { data, error } = await supabase
       .from('categories')
-      .insert({ name, slug, color, sort_order: maxOrder + 1, contract: getActiveContract() })
+      .insert({ name, slug, color, sort_order: maxOrder + 1, contract: getActiveContract(), allows_sub_jobs: allowsSubJobs } as any)
       .select()
       .single();
 
@@ -116,13 +116,14 @@ export const useCategories = () => {
     return data;
   };
 
-  const updateCategory = async (id: string, updates: { name?: string; color?: string }) => {
+  const updateCategory = async (id: string, updates: { name?: string; color?: string; allowsSubJobs?: boolean }) => {
     const updateData: any = {};
     if (updates.name) {
       updateData.name = updates.name;
       updateData.slug = updates.name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
     }
     if (updates.color) updateData.color = updates.color;
+    if (updates.allowsSubJobs !== undefined) updateData.allows_sub_jobs = updates.allowsSubJobs;
 
     const { error } = await supabase
       .from('categories')

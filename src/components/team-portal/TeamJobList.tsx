@@ -61,7 +61,7 @@ import { AwabsComplianceBadge } from '@/components/AwabsComplianceBadge';
 import { JobAgeGauge } from '@/components/JobAgeGauge';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
-import { groupForPhone, shortSubJobNumber, summariseSubJobs, subJobState } from '@/lib/subJobs';
+import { groupForPhone, shortSubJobNumber, subJobWordFor, summariseSubJobs, subJobState } from '@/lib/subJobs';
 
 // Helper to get contrasting text color
 const getContrastTextColor = (hexColor: string): string => {
@@ -495,9 +495,9 @@ export const TeamJobList = ({
   const [subJobWords, setSubJobWords] = useState<Record<string, string>>({});
   useEffect(() => {
     let cancelled = false;
-    supabase.from('categories').select('id, slug').eq('allows_sub_jobs', true).then(({ data }) => {
+    supabase.from('categories').select('id, slug, name').eq('allows_sub_jobs', true).then(({ data }) => {
       if (cancelled || !data) return;
-      setSubJobWords(Object.fromEntries(data.map(c => [c.id, c.slug === 'doors' ? 'door' : 'job'])));
+      setSubJobWords(Object.fromEntries(data.map(c => [c.id, subJobWordFor(c, 'job')])));
     });
     return () => { cancelled = true; };
   }, []);

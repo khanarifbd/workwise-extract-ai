@@ -1,6 +1,8 @@
 /* @refresh reset */
-import { nextSubJobNumber, withMainJobs } from '@/lib/subJobs';
-import { buildBlankJob, subJobsNotYetAdded, type ImportedMainJob } from '@/lib/subJobImport';
+import { nextSubJobNumber, subJobWordFor, withMainJobs } from '@/lib/subJobs';
+import { addressKey, buildBlankJob, subJobsNotYetAdded, type ImportedMainJob } from '@/lib/subJobImport';
+import { readSpreadsheetRows, rowsToText } from '@/lib/spreadsheet';
+import { officeOnlyNotes } from '@/lib/officeNotes';
 import type { SubJobImportSummary } from '@/components/SubJobBulkUpload';
 import { useState, useMemo, useEffect, useCallback, lazy, Suspense } from 'react';
 import { useSessionPersistence } from '@/hooks/useSessionPersistence';
@@ -68,7 +70,7 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useTradeBookedJobs, TradeBookingInfo } from '@/hooks/useTradeBookedJobs';
 
 import { extractPDFWithAI, extractImageWithAI, checkDuplicateJobNumber, extractInsulationJobsFromDocument, findExistingJobByAddressOrNumber, mergeJobData, validateAndFixInsulationJob, checkInsulationDuplicates, fetchSubJobSummaries } from '@/lib/api';
-import { extractTextFromPDF } from '@/lib/pdfUtils';
+import { countPdfPages, extractTextFromPDF } from '@/lib/pdfUtils';
 import { supabase } from '@/integrations/supabase/client';
 // Lazy-loaded: jsPDF, autoTable, ExcelJS - imported dynamically when needed
 
@@ -130,6 +132,8 @@ const Index = () => {
   const [bulkUploadInitialFiles, setBulkUploadInitialFiles] = useState<Array<{ file: File; type: FileType }>>([]);
   const [showManualEntry, setShowManualEntry] = useState(false);
   const [showSubJobUpload, setShowSubJobUpload] = useState(false);
+  const [subJobUploadFiles, setSubJobUploadFiles] = useState<File[]>([]);
+  const [pasteInitialText, setPasteInitialText] = useState('');
   const [showPasteEntry, setShowPasteEntry] = useState(() => {
     try { return sessionStorage.getItem('pasteJobEntry_open') === '1'; } catch { return false; }
   });
@@ -175,9 +179,56 @@ const Index = () => {
     }
   }, [visibleCategories, activeCategory, setActiveCategory]);
 
+  // A job list (an Excel sheet, or a PDF too long to be one works order):
+  // main jobs with sub-jobs where the category has them, otherwise the rows
+  // go to the paste window, which turns them into ordinary jobs.
+  const openJobList = (files: File[]) => {
+    setSubJobUploadFiles(files);
+    setShowSubJobUpload(true);
+  };
+
+  const handleSpreadsheetUpload = async (files: File[]) => {
+    if (activeCategoryInfo?.allowsSubJobs) { openJobList(files); return; }
+    setIsProcessing(true);
+    try {
+      const parts: string[] = [];
+      for (const file of files) parts.push(rowsToText(await readSpreadsheetRows(file)));
+      const text = parts.join('\n\n').trim();
+      if (text.length < 5) throw new Error('That spreadsheet is empty.');
+      const limit = 50000;
+      if (text.length > limit) {
+        toast({
+          title: 'Only the first part was loaded',
+          description: 'The sheet is longer than one go can take. Create these jobs, then upload the remaining rows as a second sheet.',
+        });
+      }
+      setPasteInitialText(text.length > limit ? text.slice(0, text.lastIndexOf('\n', limit)) : text);
+      setShowPasteEntry(true);
+    } catch (error) {
+      toast({
+        title: 'Spreadsheet not read',
+        description: error instanceof Error ? error.message : 'The spreadsheet could not be read.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  /** True when the PDFs were handed to the job list upload instead. */
+  const sentToJobList = async (pdfs: File[]): Promise<boolean> => {
+    if (!activeCategoryInfo?.allowsSubJobs || !pdfs.length) return false;
+    for (const pdf of pdfs) {
+      // A works order runs to a page or two; a longer PDF is a list of jobs.
+      if ((await countPdfPages(pdf).catch(() => 0)) > 3) { openJobList(pdfs); return true; }
+    }
+    return false;
+  };
+
   const handleFileUpload = async (file: File, type: FileType) => {
     setIsProcessing(true);
     try {
+      if (type === 'pdf' && await sentToJobList([file])) return;
       // For Insulation category, use the multi-job extractor
       if (isInsulationCategory) {
         let documentText = '';
@@ -380,6 +431,7 @@ const Index = () => {
   };
 
   const handleMultipleFilesUpload = async (files: Array<{ file: File; type: FileType }>) => {
+    if (await sentToJobList(files.filter(f => f.type === 'pdf').map(f => f.file))) return;
     // Pass files directly to bulk upload modal (pre-populated)
     setBulkUploadInitialFiles(files);
     setShowBulkUpload(true);
@@ -645,25 +697,35 @@ const Index = () => {
     let done = 0;
     const tick = (n = 1) => { done += n; onProgress(done, total); };
     const stamp = Date.now().toString().slice(-6);
+    // Main jobs already in this category, by address: a main job that came
+    // without a number is matched on its address, so uploading the same list
+    // twice adds nothing twice.
+    const mainsByAddress = new Map<string, Job>();
+    for (const job of jobs) {
+      const k = addressKey(job.address);
+      if (!job.parentJobId && k && !mainsByAddress.has(k)) mainsByAddress.set(k, job);
+    }
 
-    for (const [index, main] of imported.entries()) {
+    const importMain = async (main: ImportedMainJob, index: number) => {
       const title = main.jobNumber || main.address || `Main job ${index + 1}`;
       let parent: Job | null = null;
       let existingSubs: { jobNumber: string; name: string }[] = [];
       try {
-        const existing = main.jobNumber ? await checkDuplicateJobNumber(main.jobNumber) : null;
+        const existing = main.jobNumber
+          ? await checkDuplicateJobNumber(main.jobNumber)
+          : mainsByAddress.get(addressKey(main.address)) ?? null;
         if (existing) {
           if (existing.categoryId !== activeCategory || existing.parentJobId) {
             summary.problems.push(`${title}: this job number is already used by another job, so it was left out.`);
             tick(1 + main.subJobs.length);
-            continue;
+            return;
           }
           parent = existing;
           existingSubs = await fetchSubJobSummaries(existing.id);
           summary.mainsReused++;
         } else {
           parent = await addJob(buildBlankJob({
-            jobNumber: main.jobNumber || `JOB-${stamp}-${String(index + 1).padStart(2, '0')}`,
+            jobNumber: main.jobNumber || `JOB-${stamp}-${String(index + 1).padStart(3, '0')}`,
             name: main.name || 'Unknown',
             address: main.address,
             phoneNumber: main.phoneNumber,
@@ -677,7 +739,7 @@ const Index = () => {
         console.error('Sub-job import: main job failed', title, error);
         summary.problems.push(`${title}: the main job could not be created.`);
         tick(1 + main.subJobs.length);
-        continue;
+        return;
       }
       tick();
 
@@ -699,6 +761,8 @@ const Index = () => {
                 address: parent.address,
                 phoneNumber: parent.phoneNumber,
                 description: sub.description,
+                // Costs and flags from the list: for the office, not the phones.
+                privateNotes: officeOnlyNotes(sub.notes),
                 dateIssued: parent.dateIssued,
                 parentJobId: parent.id,
               }), { skipTradeScans: true });
@@ -714,7 +778,18 @@ const Index = () => {
         }
         tick();
       }
-    }
+    };
+
+    // A few main jobs at a time: a list of several hundred takes minutes, not
+    // a quarter of an hour, without flooding the database.
+    let next = 0;
+    const worker = async () => {
+      while (next < imported.length) {
+        const index = next++;
+        await importMain(imported[index], index);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, imported.length) }, worker));
     return summary;
   };
 
@@ -772,7 +847,7 @@ const Index = () => {
           if (existingJob) changes.push({ job: existingJob, before, after: { team: team1, team2 } });
         }
       }
-      if (several) void notifyTeamChanges(changes, activeCategoryInfo?.slug === 'doors' ? 'door' : 'job');
+      if (several) void notifyTeamChanges(changes, subJobWordFor(activeCategoryInfo, 'job'));
       const teamNames = [team1, team2].filter(Boolean).join(' + ');
       toast({
         title: "Jobs Updated",
@@ -1728,11 +1803,11 @@ const Index = () => {
                   <Button
                     variant="outline"
                     size="lg"
-                    onClick={() => setShowSubJobUpload(true)}
+                    onClick={() => { setSubJobUploadFiles([]); setShowSubJobUpload(true); }}
                     className="w-full gap-2 font-medium border-amber-500/60 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
                   >
                     <ListTree className="w-4 h-4" />
-                    Upload job list with {activeCategoryInfo.slug === 'doors' ? 'doors' : 'sub-jobs'} (Excel or PDF)
+                    Upload job list with {subJobWordFor(activeCategoryInfo)}s (Excel or PDF)
                   </Button>
                 )}
                 
@@ -1760,6 +1835,7 @@ const Index = () => {
                   <FileDropZone 
                     onFileUpload={handleFileUpload} 
                     onMultipleFilesUpload={handleMultipleFilesUpload}
+                    onSpreadsheetUpload={handleSpreadsheetUpload}
                     isProcessing={isProcessing} 
                     allowMultiple={true}
                   />
@@ -2067,7 +2143,7 @@ const Index = () => {
                   tradeBookings={tradeBookings}
                   onOpenAdminNotes={(jobId) => { setAdminNotesJobId(jobId); setAdminNotesAdmin('Helen'); setShowAdminNotes(true); }}
                   allowSubJobs={!!activeCategoryInfo?.allowsSubJobs}
-                  subJobLabel={activeCategoryInfo?.slug === 'doors' ? 'door' : 'sub-job'}
+                  subJobLabel={subJobWordFor(activeCategoryInfo)}
                   onAddSubJob={canEdit ? handleAddSubJob : undefined}
                 />
               ) : viewType === 'kanban' ? (
@@ -2139,13 +2215,15 @@ const Index = () => {
         onJobsReady={async (jobs) => {
           await handleBulkJobsExtracted(jobs);
         }}
+        initialText={pasteInitialText}
       />
 
       {showSubJobUpload && activeCategoryInfo?.allowsSubJobs && (
         <SubJobBulkUpload
           isOpen={showSubJobUpload}
-          onOpenChange={setShowSubJobUpload}
-          label={activeCategoryInfo.slug === 'doors' ? 'door' : 'sub-job'}
+          onOpenChange={(open) => { setShowSubJobUpload(open); if (!open) setSubJobUploadFiles([]); }}
+          initialFiles={subJobUploadFiles}
+          label={subJobWordFor(activeCategoryInfo)}
           categoryName={activeCategoryInfo.name}
           onImport={handleImportSubJobs}
         />

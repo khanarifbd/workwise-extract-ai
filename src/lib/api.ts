@@ -169,7 +169,13 @@ export const extractInsulationWithAI = async (
   });
 };
 
+/** The most text one works order can hold; anything longer is a list of jobs. */
+export const MAX_SINGLE_JOB_PDF_TEXT = 100000;
+
 export const extractPDFWithAI = async (pdfText: string): Promise<Partial<Job> | null> => {
+  if (pdfText.length > MAX_SINGLE_JOB_PDF_TEXT) {
+    throw new Error('This PDF is too long to be a single works order. It looks like a list of jobs: upload it in a category that has sub-jobs (tick "Sub-jobs" when adding or editing a category), or upload the list as an Excel sheet.');
+  }
   return withRetry(async () => {
     const headers = await getAuthHeaders();
     const { data, error } = await supabase.functions.invoke('extract-pdf', {

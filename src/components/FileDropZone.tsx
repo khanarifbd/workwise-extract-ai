@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
-import { Upload, FileText, Image, X, Loader2 } from 'lucide-react';
+import { Upload, FileText, FileSpreadsheet, Image, X, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { isSpreadsheetFile } from '@/lib/spreadsheet';
 
 type FileType = 'pdf' | 'image';
 
@@ -9,6 +10,8 @@ interface FileDropZoneProps {
   onMultipleFilesUpload?: (files: Array<{ file: File; type: FileType }>) => void;
   isProcessing: boolean;
   allowMultiple?: boolean;
+  /** Excel and CSV job lists; without it spreadsheets are not accepted. */
+  onSpreadsheetUpload?: (files: File[]) => void;
 }
 
 const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
@@ -20,7 +23,7 @@ const getFileType = (file: File): FileType | null => {
   return null;
 };
 
-export const FileDropZone = ({ onFileUpload, onMultipleFilesUpload, isProcessing, allowMultiple = false }: FileDropZoneProps) => {
+export const FileDropZone = ({ onFileUpload, onMultipleFilesUpload, isProcessing, allowMultiple = false, onSpreadsheetUpload }: FileDropZoneProps) => {
   const [isDragging, setIsDragging] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
 
@@ -36,6 +39,14 @@ export const FileDropZone = ({ onFileUpload, onMultipleFilesUpload, isProcessing
 
   const processFiles = useCallback((files: FileList) => {
     const validFiles: Array<{ file: File; type: FileType }> = [];
+
+    // Job lists (Excel, CSV) are read as lists, not as single works orders.
+    const sheets = Array.from(files).filter(isSpreadsheetFile);
+    if (sheets.length && onSpreadsheetUpload) {
+      setSelectedFiles([]);
+      onSpreadsheetUpload(sheets);
+      return;
+    }
     
     Array.from(files).forEach(file => {
       const fileType = getFileType(file);
@@ -53,7 +64,7 @@ export const FileDropZone = ({ onFileUpload, onMultipleFilesUpload, isProcessing
       setSelectedFiles([validFiles[0].file]);
       onFileUpload(validFiles[0].file, validFiles[0].type);
     }
-  }, [onFileUpload, onMultipleFilesUpload, allowMultiple]);
+  }, [onFileUpload, onMultipleFilesUpload, allowMultiple, onSpreadsheetUpload]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -71,6 +82,8 @@ export const FileDropZone = ({ onFileUpload, onMultipleFilesUpload, isProcessing
     if (files && files.length > 0) {
       processFiles(files);
     }
+    // Let the same file be chosen again after a failed attempt.
+    e.target.value = '';
   }, [processFiles]);
 
   const clearFiles = () => {
@@ -97,7 +110,7 @@ export const FileDropZone = ({ onFileUpload, onMultipleFilesUpload, isProcessing
       <input
         id="file-input"
         type="file"
-        accept=".pdf,.jpg,.jpeg,.png,.webp,.gif"
+        accept={onSpreadsheetUpload ? ".pdf,.jpg,.jpeg,.png,.webp,.gif,.xlsx,.xls,.csv" : ".pdf,.jpg,.jpeg,.png,.webp,.gif"}
         onChange={handleFileSelect}
         multiple={allowMultiple}
         className="hidden"
@@ -177,6 +190,12 @@ export const FileDropZone = ({ onFileUpload, onMultipleFilesUpload, isProcessing
                 <Image className="w-3 h-3" />
                 Images (JPG, PNG, WebP)
               </span>
+              {onSpreadsheetUpload && (
+                <span className="flex items-center gap-1">
+                  <FileSpreadsheet className="w-3 h-3" />
+                  Excel (.xlsx, .csv)
+                </span>
+              )}
             </div>
             {allowMultiple && (
               <p className="text-xs text-muted-foreground bg-muted/50 px-3 py-1 rounded-full">
