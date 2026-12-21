@@ -855,11 +855,12 @@ export function mapDatabaseJobToJob(dbJob: any): Job {
   };
 }
 
-// Check for duplicate job number across ALL categories
+// Check for duplicate job number across all categories in the active contract.
 export const checkDuplicateJobNumber = async (jobNumber: string): Promise<Job | null> => {
   const { data, error } = await supabase
     .from('jobs')
     .select('*')
+    .eq('contract', getActiveContract())
     .ilike('job_number', jobNumber)
     .is('deleted_at', null)
     .limit(1)
@@ -899,6 +900,7 @@ export const findExistingJobByAddressOrNumber = async (
   const { data: byNumber, error: numError } = await supabase
     .from('jobs')
     .select('*')
+    .eq('contract', getActiveContract())
     .eq('category_id', categoryId)
     .ilike('job_number', jobNumber)
     .is('deleted_at', null)
@@ -922,6 +924,7 @@ export const findExistingJobByAddressOrNumber = async (
     const { data: categoryJobs, error: addrError } = await supabase
       .from('jobs')
       .select('*')
+      .eq('contract', getActiveContract())
       .eq('category_id', categoryId)
       .is('deleted_at', null)
       .not('address', 'is', null);
@@ -1070,6 +1073,7 @@ export const checkInsulationDuplicates = async (
   const { data: existingJobs } = await supabase
     .from('jobs')
     .select('*')
+    .eq('contract', getActiveContract())
     .eq('category_id', categoryId)
     .is('deleted_at', null)
     .ilike('address', `%${postcode.substring(0, 4)}%`);
