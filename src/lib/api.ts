@@ -850,6 +850,7 @@ export function mapDatabaseJobToJob(dbJob: any): Job {
     blockerSetAt: dbJob.blocker_set_at ? new Date(dbJob.blocker_set_at) : null,
     blockerChaseDate: dbJob.blocker_chase_date ? new Date(dbJob.blocker_chase_date) : null,
     categoryId: dbJob.category_id || null,
+    parentJobId: dbJob.parent_job_id || null,
     contract: (dbJob as any).contract || 'nph',
   };
 }
@@ -1229,6 +1230,7 @@ export const mapJobToDatabase = (job: Partial<Job>): any => {
   if (job.blockerNotes !== undefined) dbJob.blocker_notes = job.blockerNotes;
   if (job.blockerSetAt !== undefined) dbJob.blocker_set_at = job.blockerSetAt;
   if (job.blockerChaseDate !== undefined) dbJob.blocker_chase_date = job.blockerChaseDate;
+  if (job.parentJobId !== undefined) dbJob.parent_job_id = job.parentJobId;
   
   return dbJob;
 };

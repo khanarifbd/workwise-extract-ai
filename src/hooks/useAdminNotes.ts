@@ -1,3 +1,4 @@
+import { getActiveContract } from '@/lib/contract';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
@@ -25,6 +26,7 @@ export const useAdminNotes = (adminName: string) => {
       .from('admin_personal_notes')
       .select('*')
       .eq('admin_name', adminName)
+      .eq('contract', getActiveContract())
       .order('created_at', { ascending: false });
 
     if (!error && data) {
@@ -55,6 +57,7 @@ export const useAdminNotes = (adminName: string) => {
   }) => {
     const { error } = await supabase.from('admin_personal_notes').insert({
       admin_name: adminName,
+      contract: getActiveContract(),
       job_id: params.jobId || null,
       note_text: params.noteText,
       alert_date: params.alertDate?.toISOString() || null,

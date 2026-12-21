@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { JobCosts } from '@/types/job';
 import { PoundSterling, Wand2, Loader2, Trash2, ChevronDown, ChevronUp, Plus } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -260,10 +260,10 @@ export const CostsEditor = ({ costs, onUpdate }: CostsEditorProps) => {
               {totals.total.toLocaleString('en-GB', { maximumFractionDigits: 2, minimumFractionDigits: 0 })}
             </Badge>
           ) : (
-            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs">
+            <span className={`${buttonVariants({ variant: "ghost", size: "sm" })} h-6 px-2 text-xs`}>
               <PoundSterling className="w-3 h-3 mr-1" />
               Add
-            </Button>
+            </span>
           )}
         </button>
       </PopoverTrigger>

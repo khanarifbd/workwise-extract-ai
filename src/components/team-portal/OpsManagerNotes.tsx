@@ -1,3 +1,4 @@
+import { TEAM_PORTAL_CONTRACT } from '@/lib/contract';
 import { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -97,6 +98,7 @@ export const OpsManagerNotes = ({ teamId, teamName }: OpsManagerNotesProps) => {
       const { data, error } = await supabase
         .from('ops_manager_notes')
         .select('*')
+        .eq('contract', TEAM_PORTAL_CONTRACT)
         .order('created_at', { ascending: false })
         .limit(50);
 

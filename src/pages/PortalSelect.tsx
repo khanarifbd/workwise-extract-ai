@@ -22,6 +22,8 @@ export default function PortalSelect() {
   const openGenie = (contract: ContractId) => {
     const changed = getActiveContract() !== contract;
     storeActiveContract(contract);
+    // Picking a Genie here always opens its job list, not the last screen left open.
+    try { window.localStorage.removeItem('genie:last-route'); } catch { /* ignore */ }
     navigate(genieRoute);
     // Start clean so nothing loaded for the other contract stays in memory.
     if (changed) window.location.reload();

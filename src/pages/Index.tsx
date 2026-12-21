@@ -1,4 +1,5 @@
 /* @refresh reset */
+import { nextSubJobNumber } from '@/lib/subJobs';
 import { useState, useMemo, useEffect, useCallback, lazy, Suspense } from 'react';
 import { useSessionPersistence } from '@/hooks/useSessionPersistence';
 import { useMetricsIntegrity } from '@/hooks/useMetricsIntegrity';
@@ -564,6 +565,71 @@ const Index = () => {
     }
   };
 
+  // Add a sub-job (e.g. one door) under a job. It is a full job of its own in
+  // the same category, carrying the main job's address, phone and issue date.
+  const handleAddSubJob = async (parent: Job, details: { name: string; description: string }) => {
+    const base: Omit<Job, 'id'> = {
+      jobNumber: '',
+      name: details.name,
+      address: parent.address,
+      phoneNumber: parent.phoneNumber,
+      description: details.description,
+      summaryOfWorks: '',
+      workItems: [],
+      additionalWorks: [],
+      team: null,
+      team2: null,
+      progress: 0,
+      progressNotes: '',
+      isCompleted: false,
+      isOngoing: false,
+      ongoingReason: '',
+      scheduledTrades: [],
+      createdAt: new Date(),
+      dateIssued: parent.dateIssued,
+      bookedDate: null,
+      isFlexibleBooking: false,
+      bookingNotes: '',
+      completionDate: null,
+      attachments: [],
+      status: 'pending',
+      fanInfo: null,
+      linkedFanJobId: null,
+      insulationInfo: null,
+      linkedInsulationJobId: null,
+      roofingInfo: null,
+      linkedRoofingJobId: null,
+      flooringInfo: null,
+      linkedFlooringJobId: null,
+      fireDoorInfo: null,
+      linkedFireDoorJobId: null,
+      costs: null,
+      privateNotes: '',
+      referBack: false,
+      referBackReason: '',
+      referBackDate: null,
+      expectedCompletionDate: null,
+      blockerType: null,
+      blockerNotes: '',
+      blockerSetAt: null,
+      blockerChaseDate: null,
+      parentJobId: parent.id,
+    };
+    const taken = jobs.map(j => j.jobNumber);
+    // Another user may have taken the number a moment ago: move on to the next.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const jobNumber = nextSubJobNumber(parent.jobNumber, taken);
+      try {
+        const created = await addJob({ ...base, jobNumber });
+        toast({ title: 'Added', description: `#${jobNumber} added under #${parent.jobNumber}.` });
+        return created;
+      } catch (error) {
+        if ((error as any)?.code !== 'DUPLICATE_JOB_NUMBER' || attempt === 4) throw error;
+        taken.push(jobNumber);
+      }
+    }
+  };
+
   const handleDeleteJob = async (jobId: string) => {
     const job = jobs.find(j => j.id === jobId);
     try {
@@ -856,6 +922,7 @@ const Index = () => {
   }, [jobs]);
 
   // Check if current category is "Fan"
+  const activeCategoryInfo = useMemo(() => categories.find(c => c.id === activeCategory), [categories, activeCategory]);
   const isFanCategory = useMemo(() => {
     const activeCat = categories.find(c => c.id === activeCategory);
     return activeCat?.name.toLowerCase().includes('fan') || false;
@@ -1884,6 +1951,9 @@ const Index = () => {
                   getExternalAssignees={getExternalAssignees}
                   tradeBookings={tradeBookings}
                   onOpenAdminNotes={(jobId) => { setAdminNotesJobId(jobId); setAdminNotesAdmin('Helen'); setShowAdminNotes(true); }}
+                  allowSubJobs={!!activeCategoryInfo?.allowsSubJobs}
+                  subJobLabel={activeCategoryInfo?.slug === 'doors' ? 'door' : 'sub-job'}
+                  onAddSubJob={canEdit ? handleAddSubJob : undefined}
                 />
               ) : viewType === 'kanban' ? (
                 <KanbanBoard

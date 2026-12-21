@@ -1,3 +1,4 @@
+import { getActiveContract } from '@/lib/contract';
 import { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -107,6 +108,7 @@ export const OpsNotesModal = ({ isOpen, onClose, onJobClick }: OpsNotesModalProp
       const { data, error } = await supabase
         .from('ops_manager_notes')
         .select('*')
+        .eq('contract', getActiveContract())
         .order('created_at', { ascending: false })
         .limit(200);
 

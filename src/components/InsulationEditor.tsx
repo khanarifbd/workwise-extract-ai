@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { InsulationInfo } from '@/types/insulation';
 import { Job } from '@/types/job';
 import { Home, Check, Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -101,10 +101,10 @@ export const InsulationEditor = ({
               {currentTotal}
             </Badge>
           ) : (
-            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs">
+            <span className={`${buttonVariants({ variant: "ghost", size: "sm" })} h-6 px-2 text-xs`}>
               <Home className="w-3 h-3 mr-1" />
               Loft
-            </Button>
+            </span>
           )}
         </button>
       </PopoverTrigger>

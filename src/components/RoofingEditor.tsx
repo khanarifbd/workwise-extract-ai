@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { RoofingInfo, Job } from '@/types/job';
 import { Check, Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -90,12 +90,12 @@ export const RoofingEditor = ({ roofingInfo, onUpdate, job, roofingCategoryId, o
               ROOF {currentTotal}
             </Badge>
           ) : (
-            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs">
+            <span className={`${buttonVariants({ variant: "ghost", size: "sm" })} h-6 px-2 text-xs`}>
               <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3 21h18l-9-18z" />
               </svg>
               ROOF
-            </Button>
+            </span>
           )}
         </button>
       </PopoverTrigger>

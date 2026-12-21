@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { FlooringInfo, Job } from '@/types/job';
 import { Check, Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -92,14 +92,14 @@ export const FlooringEditor = ({ flooringInfo, onUpdate, job, flooringCategoryId
               FLOOR {currentTotal}
             </Badge>
           ) : (
-            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs">
+            <span className={`${buttonVariants({ variant: "ghost", size: "sm" })} h-6 px-2 text-xs`}>
               <svg className="w-3 h-3 mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2" y="6" width="20" height="12" rx="2" />
                 <line x1="2" y1="12" x2="22" y2="12" />
                 <line x1="12" y1="6" x2="12" y2="18" />
               </svg>
               FLOOR
-            </Button>
+            </span>
           )}
         </button>
       </PopoverTrigger>

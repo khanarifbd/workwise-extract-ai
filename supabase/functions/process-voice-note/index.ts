@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.89.0";
+import { TEAM_PORTAL_CONTRACT } from "../_shared/contract.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -258,6 +259,7 @@ async function saveNoteToDatabase(
       job_number: result.job_number,
       job_id: jobId,
       category: result.category || 'general',
+      contract: TEAM_PORTAL_CONTRACT,
     })
     .select()
     .single();

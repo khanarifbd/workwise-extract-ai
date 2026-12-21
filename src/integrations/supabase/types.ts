@@ -20,6 +20,7 @@ export type Database = {
           alert_date: string | null
           alert_dismissed: boolean
           category: string
+          contract: string
           created_at: string
           id: string
           job_id: string | null
@@ -32,6 +33,7 @@ export type Database = {
           alert_date?: string | null
           alert_dismissed?: boolean
           category?: string
+          contract?: string
           created_at?: string
           id?: string
           job_id?: string | null
@@ -43,6 +45,7 @@ export type Database = {
           alert_date?: string | null
           alert_dismissed?: boolean
           category?: string
+          contract?: string
           created_at?: string
           id?: string
           job_id?: string | null
@@ -129,6 +132,7 @@ export type Database = {
       }
       categories: {
         Row: {
+          allows_sub_jobs: boolean
           color: string | null
           contract: string
           created_at: string
@@ -139,6 +143,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          allows_sub_jobs?: boolean
           color?: string | null
           contract?: string
           created_at?: string
@@ -148,6 +153,7 @@ export type Database = {
           sort_order?: number
         }
         Update: {
+          allows_sub_jobs?: boolean
           color?: string | null
           contract?: string
           created_at?: string
@@ -713,6 +719,7 @@ export type Database = {
           linked_roofing_job_id: string | null
           name: string
           ongoing_reason: string | null
+          parent_job_id: string | null
           phone_number: string | null
           private_notes: string | null
           progress: number | null
@@ -769,6 +776,7 @@ export type Database = {
           linked_roofing_job_id?: string | null
           name: string
           ongoing_reason?: string | null
+          parent_job_id?: string | null
           phone_number?: string | null
           private_notes?: string | null
           progress?: number | null
@@ -824,6 +832,7 @@ export type Database = {
           linked_roofing_job_id?: string | null
           name?: string
           ongoing_reason?: string | null
+          parent_job_id?: string | null
           phone_number?: string | null
           private_notes?: string | null
           progress?: number | null
@@ -855,6 +864,13 @@ export type Database = {
           {
             foreignKeyName: "jobs_linked_fan_job_id_fkey"
             columns: ["linked_fan_job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "jobs_parent_job_id_fkey"
+            columns: ["parent_job_id"]
             isOneToOne: false
             referencedRelation: "jobs"
             referencedColumns: ["id"]
@@ -977,6 +993,7 @@ export type Database = {
       ops_manager_notes: {
         Row: {
           category: string | null
+          contract: string
           created_at: string
           created_by: string
           created_by_name: string
@@ -996,6 +1013,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           category?: string | null
+          contract?: string
           created_at?: string
           created_by: string
           created_by_name: string
@@ -1014,6 +1032,7 @@ export type Database = {
         }
         Update: {
           category?: string | null
+          contract?: string
           created_at?: string
           created_by?: string
           created_by_name?: string

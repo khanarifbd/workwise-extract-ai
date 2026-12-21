@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, StickyNote, Award, GripVertical, Sparkles, Send } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -26,7 +26,7 @@ import { supabase } from '@/integrations/supabase/client';
 const RoadmapEditor = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { roadmaps, update, remove } = useRoadmaps();
+  const { roadmaps, update, remove, isLoading: roadmapsLoading } = useRoadmaps();
   const roadmap = roadmaps.find(r => r.id === id);
   const { items, create, update: updateItem, remove: removeItem, refresh: refreshItems, isLoading } = useRoadmapItems(id);
   const [editing, setEditing] = useState<RoadmapItem | null>(null);
@@ -94,10 +94,16 @@ const RoadmapEditor = () => {
     return (off / total) * 100;
   }, [roadmap]);
 
+  // A roadmap that no longer exists (deleted, or a stale saved link) must not
+  // leave the screen on an endless spinner: go back to the list.
+  useEffect(() => {
+    if (!roadmapsLoading && !roadmap) navigate('/roadmaps', { replace: true });
+  }, [roadmapsLoading, roadmap, navigate]);
+
   if (!roadmap) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
-        {roadmaps.length === 0 ? <Loader2 className="w-6 h-6 animate-spin" /> : (
+        {roadmapsLoading ? <Loader2 className="w-6 h-6 animate-spin" /> : (
           <div className="text-center">
             <p className="text-muted-foreground mb-3">Roadmap not found.</p>
             <Button onClick={() => navigate('/roadmaps')}>Back to roadmaps</Button>

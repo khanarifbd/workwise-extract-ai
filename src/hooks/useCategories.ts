@@ -37,6 +37,7 @@ export const useCategories = () => {
         name: cat.name,
         slug: cat.slug,
         contract: cat.contract,
+        allowsSubJobs: !!(cat as any).allows_sub_jobs,
         color: cat.color || '#3B82F6',
         sortOrder: cat.sort_order,
         createdAt: new Date(cat.created_at)

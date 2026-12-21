@@ -142,6 +142,7 @@ export interface Job {
   blockerChaseDate: Date | null; // Chase follow-up date
   contract?: string | null; // client contract the job belongs to (nph / basildon)
   categoryId?: string | null; // Genie category (DM Jobs, A & A, Fans, etc.)
+  parentJobId?: string | null; // set on a sub-job: the job it sits under
 }
 
 export interface Attachment {

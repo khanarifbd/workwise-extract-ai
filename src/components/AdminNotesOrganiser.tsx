@@ -1,3 +1,4 @@
+import { getActiveContract } from '@/lib/contract';
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -143,6 +144,7 @@ export const AdminNotesOrganiser = ({ jobs, onClose, onJobClick, initialJobId, a
     const { data } = await supabase
       .from('ops_manager_notes')
       .select('id,title,enhanced_text,urgency,category,team_association,job_number,is_resolved,created_at,created_by_name')
+      .eq('contract', getActiveContract())
       .order('created_at', { ascending: false })
       .limit(100);
     setOpsNotes((data || []) as OpsNote[]);

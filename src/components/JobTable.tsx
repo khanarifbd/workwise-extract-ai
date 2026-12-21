@@ -29,8 +29,16 @@ import {
   StickyNote,
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
+  CornerDownRight,
+  Plus,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { groupSubJobs, flattenSubJobs } from '@/lib/subJobs';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
 import { downloadReferBackJobPDF } from './ReferBackJobPDF';
 import { TeamSelector } from './TeamSelector';
 import { JobDetailsModal } from './JobDetailsModal';
@@ -120,6 +128,11 @@ interface JobTableProps {
   };
   getSignOffRows?: (jobId: string) => SignOffRow[];
   getExternalAssignees?: (jobId: string) => BulkExternalAssignee[];
+  /** Jobs in this category can hold sub-jobs: show the add button. */
+  allowSubJobs?: boolean;
+  /** What a sub-job is called here, e.g. "door". */
+  subJobLabel?: string;
+  onAddSubJob?: (parent: Job, details: { name: string; description: string }) => Promise<unknown>;
 }
 
 const ROWS_PER_PAGE = 50;
@@ -140,7 +153,7 @@ const findDuplicates = (jobs: Job[]): Set<string> => {
   return duplicates;
 };
 
-export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpdateJob, onDeleteJob, onToggleComplete, onBatchUpdateTeam, onTransferJob, onDuplicateToCategory, onReferBack, fanCategoryId, onFanJobCreated, roofingCategoryId, onRoofingJobCreated, flooringCategoryId, onFlooringJobCreated, fireDoorCategoryId, onFireDoorJobCreated, insulationCategoryId, onInsulationJobCreated, isFanCategory = false, currentCategoryId, categories = [], readOnly = false, searchTerm, tradeBookings = new Map(), onOpenAdminNotes, getSignOffStatus: getSignOffStatusProp, getSignOffRows: getSignOffRowsProp, getExternalAssignees: getExternalAssigneesProp }, ref) => {
+export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpdateJob, onDeleteJob, onToggleComplete, onBatchUpdateTeam, onTransferJob, onDuplicateToCategory, onReferBack, fanCategoryId, onFanJobCreated, roofingCategoryId, onRoofingJobCreated, flooringCategoryId, onFlooringJobCreated, fireDoorCategoryId, onFireDoorJobCreated, insulationCategoryId, onInsulationJobCreated, isFanCategory = false, currentCategoryId, categories = [], readOnly = false, searchTerm, tradeBookings = new Map(), onOpenAdminNotes, getSignOffStatus: getSignOffStatusProp, getSignOffRows: getSignOffRowsProp, getExternalAssignees: getExternalAssigneesProp, allowSubJobs = false, subJobLabel = 'sub-job', onAddSubJob }, ref) => {
   const [showTeamSelector, setShowTeamSelector] = useState<string | null>(null);
   const [showTransferModal, setShowTransferModal] = useState<Job | null>(null);
   const [showJobDetails, setShowJobDetails] = useState<Job | null>(null);
@@ -207,17 +220,69 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
     });
   }, [jobs]);
   
+  // Sub-jobs sit under their main job: only main jobs count towards a page,
+  // and a main job's sub-jobs are drawn straight after it while it is open.
+  const { topLevel: topLevelJobs, childrenOf: subJobsOf } = useMemo(() => groupSubJobs(sortedJobs), [sortedJobs]);
+  const expandedStorageKey = `genie_subjobs_open_${currentCategoryId || 'all'}`;
+  const [expandedParents, setExpandedParents] = useState<Set<string>>(() => {
+    try {
+      return new Set<string>(JSON.parse(sessionStorage.getItem(expandedStorageKey) || '[]'));
+    } catch {
+      return new Set<string>();
+    }
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem(expandedStorageKey, JSON.stringify([...expandedParents])); } catch { /* ignore */ }
+  }, [expandedParents, expandedStorageKey]);
+  const toggleParent = (jobId: string) => {
+    setExpandedParents(prev => {
+      const next = new Set(prev);
+      if (next.has(jobId)) next.delete(jobId); else next.add(jobId);
+      return next;
+    });
+  };
+  // While searching, matching sub-jobs are always shown under their main job.
+  const isSearching = !!(searchTerm && searchTerm.trim());
+  const [addSubJobParent, setAddSubJobParent] = useState<Job | null>(null);
+  const [subJobName, setSubJobName] = useState('');
+  const [subJobDescription, setSubJobDescription] = useState('');
+  const [isSavingSubJob, setIsSavingSubJob] = useState(false);
+  const subJobLabelTitle = subJobLabel.charAt(0).toUpperCase() + subJobLabel.slice(1);
+  const openAddSubJob = (parent: Job) => {
+    const count = jobs.filter(j => j.parentJobId === parent.id).length;
+    setSubJobName(`${subJobLabelTitle} ${count + 1}`);
+    setSubJobDescription('');
+    setAddSubJobParent(parent);
+  };
+  const saveSubJob = async () => {
+    if (!addSubJobParent || !onAddSubJob || isSavingSubJob) return;
+    setIsSavingSubJob(true);
+    try {
+      await onAddSubJob(addSubJobParent, { name: subJobName.trim() || subJobLabelTitle, description: subJobDescription.trim() });
+      setExpandedParents(prev => new Set(prev).add(addSubJobParent.id));
+      setAddSubJobParent(null);
+    } catch (err) {
+      toast({ title: `Could not add the ${subJobLabel}`, description: err instanceof Error ? err.message : 'Please try again.', variant: 'destructive' });
+    } finally {
+      setIsSavingSubJob(false);
+    }
+  };
+
   // Paginate
-  const totalPages = Math.ceil(sortedJobs.length / ROWS_PER_PAGE);
+  const totalPages = Math.ceil(topLevelJobs.length / ROWS_PER_PAGE);
   const paginatedJobs = useMemo(() => {
     const start = currentPage * ROWS_PER_PAGE;
-    return sortedJobs.slice(start, start + ROWS_PER_PAGE);
-  }, [sortedJobs, currentPage]);
+    return flattenSubJobs(
+      topLevelJobs.slice(start, start + ROWS_PER_PAGE),
+      subJobsOf,
+      (id) => isSearching || expandedParents.has(id),
+    );
+  }, [topLevelJobs, subJobsOf, currentPage, expandedParents, isSearching]);
   
   // Reset page when jobs change
   useEffect(() => {
     setCurrentPage(0);
-  }, [jobs.length]);
+  }, [topLevelJobs.length]);
   
   // Load contact history only for VISIBLE (paginated) jobs
   const visibleJobIds = useMemo(() => paginatedJobs.map(j => j.id), [paginatedJobs]);
@@ -972,6 +1037,9 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
               const shouldTruncate = description.length > 100;
               const isCompleted = job.status === 'complete' || job.isCompleted || job.progress === 100;
               const isDuplicate = duplicateJobIds.has(job.id);
+              const rowSubJobs = subJobsOf.get(job.id) || [];
+              const isSubJobRow = !!job.parentJobId && !topLevelJobs.includes(job);
+              const isParentOpen = isSearching || expandedParents.has(job.id);
               
               // Determine next action for row coloring
               const jobContactHistory = contactHistoryMap[job.id] || [];
@@ -1113,8 +1181,11 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
                     })()}
                   </td>
                   )}
-                  <td className="relative z-20">
-                    <div className="space-y-0.5">
+                  <td className={cn("relative z-20", isSubJobRow && "border-l-4 border-l-amber-600/70")}>
+                    <div className={cn("space-y-0.5", isSubJobRow && "pl-5 relative")}>
+                      {isSubJobRow && (
+                        <CornerDownRight className="w-3.5 h-3.5 absolute left-0 top-0.5 text-amber-700" aria-label={subJobLabelTitle} />
+                      )}
                       {!showExtraColumns && (
                         <span className="font-mono text-[10px] font-bold text-primary">#{job.jobNumber}</span>
                       )}
@@ -1127,6 +1198,33 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
                           <HighlightText text={job.address} highlight={searchTerm || ''} />
                         </span>
                       </div>
+                      {!isSubJobRow && (rowSubJobs.length > 0 || (allowSubJobs && !readOnly && onAddSubJob)) && (
+                        <div className="flex items-center gap-1 pt-1 flex-wrap" onClick={(e) => e.stopPropagation()}>
+                          {rowSubJobs.length > 0 && (
+                            <button
+                              type="button"
+                              aria-expanded={isParentOpen}
+                              onClick={() => toggleParent(job.id)}
+                              className="inline-flex items-center gap-1 rounded-md border border-amber-600/40 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50"
+                            >
+                              {isParentOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                              {rowSubJobs.length} {subJobLabel}{rowSubJobs.length === 1 ? '' : 's'}
+                              <span className="font-normal opacity-80">
+                                · {rowSubJobs.filter(c => c.status === 'complete' || c.isCompleted).length} done
+                              </span>
+                            </button>
+                          )}
+                          {allowSubJobs && !readOnly && onAddSubJob && (
+                            <button
+                              type="button"
+                              onClick={() => openAddSubJob(job)}
+                              className="inline-flex items-center gap-0.5 rounded-md border border-dashed border-border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:border-foreground/40"
+                            >
+                              <Plus className="w-3 h-3" /> Add {subJobLabel}
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {/* Show matched field hint when keyword isn't in name/address/description */}
                       {searchTerm && searchTerm.trim().length >= 2 && (() => {
                         const term = searchTerm.trim().toLowerCase();
@@ -1783,7 +1881,7 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
       {totalPages > 1 && (
         <div className="flex items-center justify-between px-4 py-2 border-t border-border bg-muted/30">
           <span className="text-xs text-muted-foreground">
-            Showing {currentPage * ROWS_PER_PAGE + 1}–{Math.min((currentPage + 1) * ROWS_PER_PAGE, sortedJobs.length)} of {sortedJobs.length}
+            Showing {currentPage * ROWS_PER_PAGE + 1}–{Math.min((currentPage + 1) * ROWS_PER_PAGE, topLevelJobs.length)} of {topLevelJobs.length}
           </span>
           <div className="flex items-center gap-1">
             <Button variant="outline" size="sm" className="h-7 text-xs" disabled={currentPage === 0} onClick={() => setCurrentPage(p => p - 1)}>Previous</Button>
@@ -1792,6 +1890,34 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
           </div>
         </div>
       )}
+
+      <Dialog open={!!addSubJobParent} onOpenChange={(open) => { if (!open && !isSavingSubJob) setAddSubJobParent(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add {subJobLabel}</DialogTitle>
+            <DialogDescription>
+              A new job under #{addSubJobParent?.jobNumber}, {addSubJobParent?.address || addSubJobParent?.name}. It keeps the same address and phone number, and you can open it afterwards to fill in everything a normal job has.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="sub-job-name">Name</Label>
+              <Input id="sub-job-name" value={subJobName} onChange={(e) => setSubJobName(e.target.value)} maxLength={120} autoFocus />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="sub-job-description">Description of works</Label>
+              <Textarea id="sub-job-description" value={subJobDescription} onChange={(e) => setSubJobDescription(e.target.value)} rows={4} maxLength={5000} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAddSubJobParent(null)} disabled={isSavingSubJob}>Cancel</Button>
+            <Button onClick={saveSubJob} disabled={isSavingSubJob}>
+              {isSavingSubJob && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
+              Add {subJobLabel}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {showJobDetails && (
         <JobDetailsModal
