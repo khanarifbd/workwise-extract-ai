@@ -39,6 +39,8 @@ const TeamPortal = () => {
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const [justSynced, setJustSynced] = useState(false);
   const [isDmTeam, setIsDmTeam] = useState(false);
+  const [eodOpen, setEodOpen] = useState(false);
+  const [eodSent, setEodSent] = useState(false);
   const { toast } = useToast();
 
   // Determine if this team is a DM team (only DM teams require EOD reports)
@@ -770,7 +772,10 @@ const TeamPortal = () => {
           teamId={session.teamId}
           teamName={session.teamName}
           jobs={jobs}
-          enabled={isDmTeam}
+          open={eodOpen}
+          onOpenChange={setEodOpen}
+          onSentChange={setEodSent}
+          reminderEnabled={isDmTeam}
           autoOpen={searchParams.get('eod') === '1'}
           onAutoOpenHandled={() => {
             const next = new URLSearchParams(searchParams);
@@ -804,6 +809,8 @@ const TeamPortal = () => {
           onSelectJob={setSelectedJob}
           onRefresh={loadJobs}
           onLogout={logout}
+          onOpenEod={() => setEodOpen(true)}
+          eodSent={eodSent}
           onLanguageChange={async (lang) => {
             try {
               await updateLanguagePreference(lang);

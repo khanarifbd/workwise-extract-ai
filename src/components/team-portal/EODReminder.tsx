@@ -1,23 +1,31 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Bell, BellOff, Loader2, Send, X } from 'lucide-react';
+import { ArrowLeft, Bell, Check, CheckCircle2, Loader2, PenLine, Plus, Search, Send, Trash2, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { Job } from '@/types/job';
+import { cn } from '@/lib/utils';
+import {
+  emptyEodDraft, eodDayLabel, eodJobTitle, eodPayload, eodProblems, newEodKey,
+  type EodDraft, type EodJobNote, type EodJobStatus,
+} from '@/lib/eodReport';
 
 interface EODReminderProps {
   teamId: string;
   teamName: string;
   jobs: Job[];
-  // whether we're after the cutoff time (18:00 GMT)
-  enabled?: boolean;
-  // when true, force-open the EOD submission dialog (deep-link from push)
+  /** The End of Day form is open. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Teams that get the 18:00 reminder bar when today's report has not been sent. */
+  reminderEnabled?: boolean;
+  /** Open the form once (the link in the reminder alert). */
   autoOpen?: boolean;
-  // callback fired after the dialog is auto-opened so caller can clear the URL flag
   onAutoOpenHandled?: () => void;
+  /** Tells the caller whether today's report has been sent. */
+  onSentChange?: (sent: boolean) => void;
 }
 
 // Plays a 2-tone alarm using Web Audio API (no asset required, works offline)
@@ -47,70 +55,94 @@ const playAlarm = () => {
 
 const todayStrGMT = () => new Date().toISOString().slice(0, 10);
 
-export const EODReminder = ({ teamId, teamName, jobs, enabled = true, autoOpen = false, onAutoOpenHandled }: EODReminderProps) => {
+const readJson = <T,>(key: string): T | null => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+};
+
+const FieldLabel = ({ step, children, hint }: { step: number; children: React.ReactNode; hint?: string }) => (
+  <div className="mb-2 flex items-baseline gap-2">
+    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">{step}</span>
+    <span className="text-sm font-semibold text-foreground">{children}</span>
+    {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+  </div>
+);
+
+export const EODReminder = ({
+  teamId, teamName, jobs, open, onOpenChange, reminderEnabled = false, autoOpen = false, onAutoOpenHandled, onSentChange,
+}: EODReminderProps) => {
   const { toast } = useToast();
-  const [isOpen, setIsOpen] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const today = todayStrGMT();
+  const dismissKey = `eod-dismissed-${teamId}-${today}`;
+  const submittedKey = `eod-submitted-${teamId}-${today}`;
+  const draftKey = `eod-draft-${teamId}-${today}`;
+  const nameKey = `eod-operative-${teamId}`;
+
+  const [sent, setSent] = useState(() => localStorage.getItem(submittedKey) === '1');
+  const [justSent, setJustSent] = useState(false);
   const [showBanner, setShowBanner] = useState(false);
-  const [dismissedToday, setDismissedToday] = useState(false);
-  const alarmedRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
+  const [showProblems, setShowProblems] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [pickSearch, setPickSearch] = useState('');
+  const alarmedRef = useRef(false);
+  const hasLocalDraft = useRef(false);
 
-  // Per-job EOD state
-  const [visited, setVisited] = useState<Record<string, boolean>>({});
-  const [completed, setCompleted] = useState<Record<string, boolean>>({});
-  const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [generalNotes, setGeneralNotes] = useState('');
-  const [openReasonsSummary, setOpenReasonsSummary] = useState('');
+  const [draft, setDraft] = useState<EodDraft>(() => {
+    const saved = readJson<EodDraft>(draftKey);
+    if (saved) {
+      hasLocalDraft.current = true;
+      return { ...emptyEodDraft(), ...saved };
+    }
+    return emptyEodDraft(localStorage.getItem(nameKey) || teamName);
+  });
 
-  const dismissKey = `eod-dismissed-${teamId}-${todayStrGMT()}`;
-  const submittedKey = `eod-submitted-${teamId}-${todayStrGMT()}`;
-
-  // Check if already submitted (DB) and load dismissal
+  // Whatever is typed stays on the phone until it is sent.
   useEffect(() => {
-    if (!enabled || !teamId) return;
-    if (localStorage.getItem(dismissKey) === '1') {
-      setDismissedToday(true);
-    }
-    if (localStorage.getItem(submittedKey) === '1') {
-      setSubmitted(true);
-      return;
-    }
-    // Server-side check via edge function (RLS restricts direct client SELECT)
+    try { localStorage.setItem(draftKey, JSON.stringify(draft)); } catch { /* storage full: the form still works */ }
+  }, [draft, draftKey]);
+
+  useEffect(() => { onSentChange?.(sent); }, [sent, onSentChange]);
+
+  // Today's report, if this team already sent one, so it can be changed.
+  useEffect(() => {
+    if (!teamId) return;
+    let cancelled = false;
     supabase.functions
       .invoke('check-eod-submitted', { body: { teamId } })
       .then(({ data }) => {
-        if (data?.submitted) {
-          setSubmitted(true);
-          localStorage.setItem(submittedKey, '1');
+        if (cancelled || !data?.submitted) return;
+        setSent(true);
+        localStorage.setItem(submittedKey, '1');
+        const r = data.report;
+        if (r && !hasLocalDraft.current) {
+          setDraft({
+            operativeName: r.operative_name || teamName,
+            jobNotes: (r.job_notes || []).map((j: Omit<EodJobNote, 'key'>) => ({ ...j, key: newEodKey() })),
+            generalNotes: r.general_notes || '',
+            productivityIdeas: r.productivity_ideas || '',
+            signedOffBy: r.signed_off_by || '',
+          });
         }
       })
       .catch(() => {});
-  }, [teamId, enabled, dismissKey, submittedKey]);
+    return () => { cancelled = true; };
+  }, [teamId, teamName, submittedKey]);
 
-  // Auto-open the dialog when caller passes autoOpen=true (deep-link from push)
   useEffect(() => {
-    if (!enabled) return;
-    if (autoOpen && !submitted) {
-      setIsOpen(true);
-      // Scroll into view (in case the banner is off-screen)
-      setTimeout(() => {
-        document.getElementById('eod-banner')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 100);
-      onAutoOpenHandled?.();
-    }
-  }, [autoOpen, enabled, submitted, onAutoOpenHandled]);
+    if (autoOpen && !sent) onOpenChange(true);
+    if (autoOpen) onAutoOpenHandled?.();
+  }, [autoOpen, sent, onOpenChange, onAutoOpenHandled]);
 
-  // Show banner after cutoff time when enabled, not submitted, not dismissed
+  // Reminder bar after 18:00 GMT while today's report is still to send.
   useEffect(() => {
-    if (!enabled) return setShowBanner(false);
+    if (!reminderEnabled) return setShowBanner(false);
     const update = () => {
-      const nowUtc = new Date();
-      const hourGmt = nowUtc.getUTCHours();
-      const after6pm = hourGmt >= 18;
-      const dismissed = localStorage.getItem(dismissKey) === '1';
-      const sub = localStorage.getItem(submittedKey) === '1';
-      const should = after6pm && !sub && !dismissed;
+      const should = new Date().getUTCHours() >= 18 && !sent && localStorage.getItem(dismissKey) !== '1';
       setShowBanner(should);
       if (should && !alarmedRef.current) {
         alarmedRef.current = true;
@@ -120,79 +152,70 @@ export const EODReminder = ({ teamId, teamName, jobs, enabled = true, autoOpen =
     update();
     const i = setInterval(update, 30 * 1000);
     return () => clearInterval(i);
-  }, [enabled, dismissKey, submittedKey, submitted]);
+  }, [reminderEnabled, dismissKey, sent]);
 
-  // Filter jobs assigned today (or any active job - we present them all,
-  // user ticks which were visited today)
-  const activeJobs = useMemo(
-    () =>
-      jobs.filter(
-        (j) =>
-          j.status !== 'complete' &&
-          !j.isCompleted,
-      ),
-    [jobs],
-  );
+  const problems = useMemo(() => eodProblems(draft), [draft]);
+  const set = useCallback((patch: Partial<EodDraft>) => setDraft((d) => ({ ...d, ...patch })), []);
+  const setJob = (key: string, patch: Partial<EodJobNote>) =>
+    setDraft((d) => ({ ...d, jobNotes: d.jobNotes.map((j) => (j.key === key ? { ...j, ...patch } : j)) }));
+  const removeJob = (key: string) => setDraft((d) => ({ ...d, jobNotes: d.jobNotes.filter((j) => j.key !== key) }));
 
-  const completedJobsToday = useMemo(
-    () => jobs.filter((j) => j.isCompleted || j.status === 'complete'),
-    [jobs],
-  );
+  const addJob = (job?: Job) => {
+    const key = newEodKey();
+    setDraft((d) => ({
+      ...d,
+      jobNotes: [...d.jobNotes, job
+        ? { key, jobId: job.id, jobNumber: job.jobNumber, address: job.address || '', label: job.name || job.jobNumber, note: '', status: null }
+        : { key, label: '', note: '', status: null }],
+    }));
+    setPicking(false);
+    setPickSearch('');
+    // Put the cursor in the new line so the note can be typed straight away.
+    setTimeout(() => {
+      const el = document.getElementById(job ? `eod-note-${key}` : `eod-label-${key}`);
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el?.focus({ preventScroll: true });
+    }, 60);
+  };
 
-  const handleSubmit = async () => {
+  const pickList = useMemo(() => {
+    const added = new Set(draft.jobNotes.map((j) => j.jobId).filter(Boolean));
+    const q = pickSearch.trim().toLowerCase();
+    const rank = (j: Job) => (j.isCompleted || j.status === 'complete' ? 1 : 0);
+    return jobs
+      .filter((j) => !q || `${j.jobNumber} ${j.name} ${j.address || ''}`.toLowerCase().includes(q))
+      .sort((a, b) => rank(a) - rank(b))
+      .slice(0, 80)
+      .map((j) => ({ job: j, added: added.has(j.id) }));
+  }, [jobs, draft.jobNotes, pickSearch]);
+
+  const handleSend = async () => {
+    if (problems.length > 0) {
+      setShowProblems(true);
+      document.getElementById('eod-problems')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
     setSubmitting(true);
     try {
-      const visitedList = Object.entries(visited)
-        .filter(([, v]) => v)
-        .map(([id]) => {
-          const j = jobs.find((x) => x.id === id);
-          return j ? { jobId: j.id, jobNumber: j.jobNumber, address: j.address } : null;
-        })
-        .filter(Boolean);
-
-      const completedList = Object.entries(completed)
-        .filter(([, v]) => v)
-        .map(([id]) => {
-          const j = jobs.find((x) => x.id === id);
-          return j ? { jobId: j.id, jobNumber: j.jobNumber, address: j.address } : null;
-        })
-        .filter(Boolean);
-
-      const openList = visitedList
-        .filter((v) => !completedList.some((c) => c!.jobId === v!.jobId))
-        .map((v) => ({ ...v!, reason: reasons[v!.jobId] || '' }));
-
-      const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/submit-eod-report`;
-      const res = await fetch(url, {
+      const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/submit-eod-report`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-        },
-        body: JSON.stringify({
-          teamId,
-          teamName,
-          submittedBy: teamName,
-          jobsVisited: visitedList,
-          jobsCompleted: completedList,
-          jobsOpen: openList,
-          openReasons: openReasonsSummary,
-          generalNotes,
-        }),
+        headers: { 'Content-Type': 'application/json', apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY },
+        body: JSON.stringify({ teamId, ...eodPayload(draft) }),
       });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) throw new Error(res.status === 403 ? 'This phone is no longer signed in to a team.' : 'The office did not receive it.');
       localStorage.setItem(submittedKey, '1');
-      setSubmitted(true);
+      localStorage.setItem(nameKey, draft.operativeName.trim());
+      hasLocalDraft.current = true;
+      setSent(true);
+      setJustSent(true);
       setShowBanner(false);
-      setIsOpen(false);
-      toast({
-        title: '✅ EOD submitted',
-        description: 'Your end-of-day report has been sent to the office.',
-      });
+      setShowProblems(false);
     } catch (e) {
       toast({
-        title: 'Failed to submit EOD',
-        description: e instanceof Error ? e.message : 'Please try again.',
+        title: 'EOD not sent',
+        description: navigator.onLine
+          ? `${e instanceof Error ? e.message : 'Something went wrong.'} Your report is saved on this phone — press Send again.`
+          : 'No signal. Your report is saved on this phone — send it when you are back online.',
         variant: 'destructive',
       });
     } finally {
@@ -200,211 +223,308 @@ export const EODReminder = ({ teamId, teamName, jobs, enabled = true, autoOpen =
     }
   };
 
-  const handleDismiss = () => {
-    localStorage.setItem(dismissKey, '1');
-    setShowBanner(false);
-    setDismissedToday(true);
+  const close = () => {
+    setJustSent(false);
+    setPicking(false);
+    onOpenChange(false);
   };
 
-  if (!enabled) return null;
-  if (submitted && !isOpen) {
-    return (
-      <div className="px-3 py-2 bg-emerald-50 dark:bg-emerald-900/30 border-b border-emerald-300 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2">
-        <BellOff className="h-3.5 w-3.5" />
-        EOD report submitted for today. ✅
-      </div>
-    );
-  }
+  const signed = draft.signedOffBy.trim() !== '';
+  const statusChip = (j: EodJobNote, status: EodJobStatus, label: string, onClass: string) => (
+    <button
+      type="button"
+      aria-pressed={j.status === status}
+      onClick={() => setJob(j.key, { status: j.status === status ? null : status })}
+      className={cn(
+        'h-10 flex-1 rounded-lg border text-sm font-semibold transition-colors',
+        j.status === status ? onClass : 'border-border bg-background text-muted-foreground',
+      )}
+    >
+      {j.status === status && <Check className="mr-1 inline h-4 w-4" />}
+      {label}
+    </button>
+  );
 
   return (
     <>
-      {showBanner && (
+      {showBanner && !open && (
         <div
           id="eod-banner"
-          className="relative animate-pulse bg-gradient-to-r from-red-600 via-red-700 to-red-600 text-white px-4 py-4 border-y-4 border-yellow-400 shadow-2xl z-30"
+          className="relative z-30 flex items-center gap-3 border-y-2 border-yellow-400 bg-red-600 px-4 py-3 text-white shadow-lg"
           role="alert"
           aria-live="assertive"
         >
-          <div className="flex items-center gap-3">
-            <div className="bg-yellow-400 text-red-900 rounded-full p-2 shrink-0 animate-bounce">
-              <Bell className="h-6 w-6" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-lg sm:text-xl font-black uppercase leading-tight tracking-wide">
-                END OF DAY REPORT REQUIRED
-              </p>
-              <p className="text-sm font-semibold opacity-95 mt-0.5">
-                Submit jobs visited, completed &amp; reasons for any still open.
-              </p>
-            </div>
-            <Button
-              type="button"
-              size="lg"
-              className="bg-yellow-400 hover:bg-yellow-300 text-red-900 font-black text-base shadow-lg shrink-0"
-              onClick={() => setIsOpen(true)}
-            >
-              SUBMIT EOD
-            </Button>
-            <button
-              type="button"
-              onClick={handleDismiss}
-              className="ml-1 p-2 rounded-full bg-white/15 hover:bg-white/25 shrink-0"
-              aria-label="Dismiss"
-            >
-              <X className="h-4 w-4" />
-            </button>
+          <Bell className="h-5 w-5 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold leading-tight">End of Day report due</p>
+            <p className="text-xs opacity-90">It takes about a minute.</p>
           </div>
+          <Button type="button" className="h-10 shrink-0 bg-yellow-400 font-bold text-red-900 hover:bg-yellow-300" onClick={() => onOpenChange(true)}>
+            Fill in EOD
+          </Button>
+          <button
+            type="button"
+            onClick={() => { localStorage.setItem(dismissKey, '1'); setShowBanner(false); }}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15"
+            aria-label="Hide reminder"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
-      <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-bold flex items-center gap-2">
-              <Bell className="h-5 w-5 text-red-600" />
-              End of Day Report — {teamName}
-            </DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-4 mt-2">
-            <p className="text-xs text-muted-foreground">
-              Tick the jobs you visited today. Mark any that you completed. For jobs left
-              open, write the reason it is still open.
-            </p>
-
-            {/* Active jobs */}
-            {activeJobs.length > 0 && (
-              <div>
-                <h4 className="text-sm font-bold mb-2 text-foreground">
-                  Open Jobs ({activeJobs.length})
-                </h4>
-                <div className="space-y-2 max-h-64 overflow-y-auto border rounded-lg p-2">
-                  {activeJobs.map((j) => {
-                    const wasVisited = !!visited[j.id];
-                    const wasCompleted = !!completed[j.id];
-                    return (
-                      <div key={j.id} className="border-b last:border-b-0 pb-2 last:pb-0">
-                        <div className="flex items-start gap-2">
-                          <Checkbox
-                            checked={wasVisited}
-                            onCheckedChange={(v) => {
-                              setVisited((s) => ({ ...s, [j.id]: !!v }));
-                              if (!v) setCompleted((s) => ({ ...s, [j.id]: false }));
-                            }}
-                            className="mt-1"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs font-semibold truncate">
-                              #{j.jobNumber} — {j.name}
-                            </p>
-                            <p className="text-[11px] text-muted-foreground truncate">
-                              {j.address}
-                            </p>
-                            {wasVisited && (
-                              <div className="mt-1 space-y-1">
-                                <label className="flex items-center gap-1.5 text-[11px]">
-                                  <Checkbox
-                                    checked={wasCompleted}
-                                    onCheckedChange={(v) =>
-                                      setCompleted((s) => ({ ...s, [j.id]: !!v }))
-                                    }
-                                  />
-                                  Completed today
-                                </label>
-                                {!wasCompleted && (
-                                  <Textarea
-                                    placeholder="Why is this job still open? (e.g., awaiting materials, tenant unavailable...)"
-                                    value={reasons[j.id] || ''}
-                                    onChange={(e) =>
-                                      setReasons((s) => ({ ...s, [j.id]: e.target.value }))
-                                    }
-                                    className="text-xs min-h-[50px]"
-                                  />
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {completedJobsToday.length > 0 && (
-              <div>
-                <h4 className="text-sm font-bold mb-2 text-emerald-700">
-                  Already Completed ({completedJobsToday.length})
-                </h4>
-                <div className="space-y-1 text-[11px] max-h-32 overflow-y-auto border rounded-lg p-2 bg-emerald-50/50 dark:bg-emerald-900/10">
-                  {completedJobsToday.map((j) => (
-                    <div key={j.id} className="flex items-center gap-2">
-                      <Checkbox
-                        checked={visited[j.id] !== false}
-                        onCheckedChange={(v) => {
-                          setVisited((s) => ({ ...s, [j.id]: !!v }));
-                          setCompleted((s) => ({ ...s, [j.id]: !!v }));
-                        }}
-                        defaultChecked
-                      />
-                      <span className="truncate">
-                        #{j.jobNumber} — {j.address}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label className="text-xs font-semibold mb-1 block">
-                Overall reasons summary (optional)
-              </label>
-              <Textarea
-                placeholder="Summary of why open jobs remain open..."
-                value={openReasonsSummary}
-                onChange={(e) => setOpenReasonsSummary(e.target.value)}
-                className="text-sm min-h-[60px]"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold mb-1 block">
-                Other notes (optional)
-              </label>
-              <Textarea
-                placeholder="Anything else the office should know..."
-                value={generalNotes}
-                onChange={(e) => setGeneralNotes(e.target.value)}
-                className="text-sm min-h-[50px]"
-              />
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <Button
-                variant="outline"
-                onClick={() => setIsOpen(false)}
-                className="flex-1"
+      {open && (
+        <div className="fixed inset-0 z-[2147483646] flex flex-col bg-background safe-area-left safe-area-right" role="dialog" aria-label="End of Day report">
+          {/* Top bar */}
+          <div
+            className="bg-gradient-to-r from-primary to-[hsl(38,92%,50%)] px-3 pb-3 text-primary-foreground shadow-md"
+            style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.5rem)' }}
+          >
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={picking ? () => setPicking(false) : close}
+                className="flex h-11 items-center gap-1.5 rounded-full bg-black/25 px-4 text-sm font-semibold"
               >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleSubmit}
-                disabled={submitting}
-                className="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold"
-              >
-                {submitting ? (
-                  <Loader2 className="h-4 w-4 animate-spin mr-1" />
-                ) : (
-                  <Send className="h-4 w-4 mr-1" />
-                )}
-                Submit EOD
-              </Button>
+                <ArrowLeft className="h-5 w-5" />
+                {picking ? 'Back' : 'Close'}
+              </button>
+              <div className="min-w-0 flex-1 text-right">
+                <h2 className="text-base font-bold leading-tight">{picking ? 'Add a job' : 'End of Day report'}</h2>
+                <p className="truncate text-[11px] text-primary-foreground/80">{teamName}</p>
+              </div>
             </div>
           </div>
-        </DialogContent>
-      </Dialog>
+
+          {justSent ? (
+            /* ── Sent ── */
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40">
+                <CheckCircle2 className="h-11 w-11 text-emerald-600" />
+              </div>
+              <div>
+                <p className="text-xl font-bold text-foreground">EOD sent</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  The office has your report for {eodDayLabel(new Date())}.
+                </p>
+              </div>
+              <Button className="h-12 w-full max-w-xs text-base font-bold" onClick={close}>Done</Button>
+              <button type="button" className="h-11 text-sm font-semibold text-primary underline-offset-4 hover:underline" onClick={() => setJustSent(false)}>
+                Change today's report
+              </button>
+            </div>
+          ) : picking ? (
+            /* ── Choose a job ── */
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="border-b border-border bg-background p-3">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={pickSearch}
+                    onChange={(e) => setPickSearch(e.target.value)}
+                    placeholder="Search job number or address"
+                    className="h-12 pl-9 text-base"
+                    aria-label="Search your jobs"
+                  />
+                </div>
+              </div>
+              <div className="flex-1 overflow-y-auto p-3">
+                <button
+                  type="button"
+                  onClick={() => addJob()}
+                  className="mb-3 flex min-h-12 w-full items-center gap-2 rounded-xl border border-dashed border-primary/50 bg-background px-3 py-2 text-left text-sm font-semibold text-primary"
+                >
+                  <PenLine className="h-4 w-4 shrink-0" />
+                  A job that is not on this list
+                </button>
+                {pickList.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-muted-foreground">No job matches that search.</p>
+                ) : (
+                  <ul className="overflow-hidden rounded-xl border border-border bg-background">
+                    {pickList.map(({ job, added }) => (
+                      <li key={job.id} className="border-b border-border last:border-b-0">
+                        <button
+                          type="button"
+                          disabled={added}
+                          onClick={() => addJob(job)}
+                          className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left disabled:opacity-50"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-foreground">{eodJobTitle({ jobNumber: job.jobNumber, label: job.name })}</p>
+                            {job.address && <p className="truncate text-xs text-muted-foreground">{job.address}</p>}
+                          </div>
+                          {added
+                            ? <span className="text-xs font-semibold text-muted-foreground">Added</span>
+                            : <Plus className="h-5 w-5 shrink-0 text-primary" />}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          ) : (
+            /* ── The form ── */
+            <>
+              <div className="flex-1 overflow-y-auto">
+                <div className="mx-auto max-w-xl space-y-3 p-3">
+                  <section className="rounded-xl border border-border bg-background p-3 shadow-sm">
+                    <div className="grid gap-3">
+                      <div>
+                        <label htmlFor="eod-operative" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted-foreground">Operative name</label>
+                        <Input
+                          id="eod-operative"
+                          value={draft.operativeName}
+                          onChange={(e) => set({ operativeName: e.target.value, signedOffBy: '' })}
+                          placeholder="Your name"
+                          maxLength={120}
+                          autoComplete="name"
+                          className="h-12 text-base font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Date</p>
+                        <p className="flex h-12 items-center rounded-md border border-border bg-muted/50 px-3 text-base font-semibold text-foreground">
+                          {eodDayLabel(new Date())}
+                        </p>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="rounded-xl border border-border bg-background p-3 shadow-sm">
+                    <FieldLabel step={1} hint={draft.jobNotes.length > 0 ? `${draft.jobNotes.length} added` : undefined}>Jobs today</FieldLabel>
+                    <div className="space-y-2">
+                      {draft.jobNotes.map((j) => (
+                        <div key={j.key} className="rounded-lg border border-border bg-muted/30 p-2.5">
+                          <div className="mb-2 flex items-start gap-2">
+                            <div className="min-w-0 flex-1">
+                              {j.jobId ? (
+                                <>
+                                  <p className="truncate text-sm font-bold text-foreground">{eodJobTitle(j)}</p>
+                                  {j.address && <p className="truncate text-xs text-muted-foreground">{j.address}</p>}
+                                </>
+                              ) : (
+                                <Input
+                                  id={`eod-label-${j.key}`}
+                                  value={j.label}
+                                  onChange={(e) => setJob(j.key, { label: e.target.value })}
+                                  placeholder="Job number or address"
+                                  maxLength={300}
+                                  aria-label="Job number or address"
+                                  className="h-11 text-base font-semibold"
+                                />
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => removeJob(j.key)}
+                              aria-label={`Remove ${eodJobTitle(j)}`}
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                          <div className="mb-2 flex gap-2">
+                            {statusChip(j, 'finished', 'Finished', 'border-emerald-600 bg-emerald-600 text-white')}
+                            {statusChip(j, 'not_finished', 'Not finished', 'border-amber-500 bg-amber-500 text-white')}
+                          </div>
+                          <Textarea
+                            id={`eod-note-${j.key}`}
+                            value={j.note}
+                            onChange={(e) => setJob(j.key, { note: e.target.value })}
+                            placeholder={j.status === 'not_finished' ? 'Why is it not finished? What is needed?' : 'What was done on this job?'}
+                            aria-label={`Notes for ${eodJobTitle(j)}`}
+                            maxLength={4000}
+                            className="min-h-[72px] bg-background text-base"
+                          />
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setPicking(true)}
+                        className="flex h-12 w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary/50 text-sm font-bold text-primary active:bg-primary/10"
+                      >
+                        <Plus className="h-5 w-5" />
+                        {draft.jobNotes.length === 0 ? 'Add a job' : 'Add another job'}
+                      </button>
+                    </div>
+                  </section>
+
+                  <section className="rounded-xl border border-border bg-background p-3 shadow-sm">
+                    <FieldLabel step={2}>General notes about the day</FieldLabel>
+                    <Textarea
+                      value={draft.generalNotes}
+                      onChange={(e) => set({ generalNotes: e.target.value })}
+                      placeholder="Anything the office should know: access, materials, delays, tenants…"
+                      aria-label="General notes about the day"
+                      maxLength={8000}
+                      className="min-h-[96px] text-base"
+                    />
+                  </section>
+
+                  <section className="rounded-xl border border-border bg-background p-3 shadow-sm">
+                    <FieldLabel step={3} hint="optional">Ideas on increasing productivity</FieldLabel>
+                    <Textarea
+                      value={draft.productivityIdeas}
+                      onChange={(e) => set({ productivityIdeas: e.target.value })}
+                      placeholder="What would make tomorrow quicker or easier?"
+                      aria-label="Ideas on increasing productivity"
+                      maxLength={8000}
+                      className="min-h-[72px] text-base"
+                    />
+                  </section>
+
+                  <section className="rounded-xl border border-border bg-background p-3 shadow-sm">
+                    <FieldLabel step={4}>Signed off by team member</FieldLabel>
+                    {signed ? (
+                      <div className="flex min-h-12 items-center gap-2 rounded-lg border border-emerald-500/60 bg-emerald-50 px-3 py-2 dark:bg-emerald-900/20">
+                        <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+                        <p className="min-w-0 flex-1 truncate text-sm">
+                          Signed off by <span className="font-bold">{draft.signedOffBy}</span>
+                        </p>
+                        <button type="button" className="h-10 px-2 text-xs font-semibold text-muted-foreground underline" onClick={() => set({ signedOffBy: '' })}>
+                          Undo
+                        </button>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={draft.operativeName.trim() === ''}
+                        onClick={() => set({ signedOffBy: draft.operativeName.trim() })}
+                        className="h-12 w-full justify-center gap-2 border-2 text-base font-bold"
+                      >
+                        <PenLine className="h-5 w-5" />
+                        <span className="truncate">Sign off as {draft.operativeName.trim() || 'your name'}</span>
+                      </Button>
+                    )}
+                  </section>
+
+                  {showProblems && problems.length > 0 && (
+                    <ul id="eod-problems" role="alert" className="space-y-1 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm font-medium text-destructive">
+                      {problems.map((p) => <li key={p}>{p}</li>)}
+                    </ul>
+                  )}
+                </div>
+              </div>
+
+              <div className="border-t border-border bg-background p-3 safe-area-bottom">
+                <div className="mx-auto max-w-xl">
+                  <Button
+                    type="button"
+                    onClick={handleSend}
+                    disabled={submitting}
+                    className="h-14 w-full gap-2 text-base font-bold"
+                  >
+                    {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
+                    {submitting ? 'Sending…' : sent ? 'Send updated EOD' : 'Send EOD'}
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </>
   );
 };

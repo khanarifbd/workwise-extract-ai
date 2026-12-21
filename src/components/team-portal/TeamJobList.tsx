@@ -83,6 +83,10 @@ interface TeamJobListProps {
   onSelectJob: (job: Job) => void;
   onRefresh: () => void;
   onLogout: () => void;
+  /** Opens the End of Day report form. */
+  onOpenEod?: () => void;
+  /** Today's End of Day report has been sent. */
+  eodSent?: boolean;
   onLanguageChange: (language: string) => void;
   onRemoveJob?: (jobId: string, jobNumber: string) => Promise<void>;
 }
@@ -234,6 +238,8 @@ export const TeamJobList = ({
   onSelectJob,
   onRefresh,
   onLogout,
+  onOpenEod,
+  eodSent,
   onLanguageChange,
   onRemoveJob,
 }: TeamJobListProps) => {
@@ -854,7 +860,18 @@ export const TeamJobList = ({
                 </div>
               )}
             </div>
-            <div className="flex gap-1 flex-shrink-0">
+            <div className="flex items-center gap-1 flex-shrink-0">
+              {onOpenEod && (
+                <button
+                  type="button"
+                  onClick={onOpenEod}
+                  aria-label={eodSent ? 'End of Day report, sent today' : 'End of Day report'}
+                  className="mr-0.5 flex h-9 items-center gap-1 rounded-full bg-white px-3 text-xs font-extrabold tracking-wide text-primary shadow-sm active:scale-95"
+                >
+                  {eodSent && <Check className="h-3.5 w-3.5 text-emerald-600" />}
+                  EOD
+                </button>
+              )}
               {nativePushSupported && (
                 <Button variant="ghost" size="icon" className="h-8 w-8 text-primary-foreground/80 hover:text-primary-foreground hover:bg-white/10"
                   onClick={() => nativePushRegistered ? nativeUnregister() : nativeRegister()} disabled={nativePushLoading}>

@@ -336,14 +336,21 @@ export type Database = {
       }
       eod_reports: {
         Row: {
+          contract: string
           created_at: string
           general_notes: string | null
           id: string
+          job_notes: NonNullable<Json>
           jobs_completed: NonNullable<Json>
           jobs_open: NonNullable<Json>
           jobs_visited: NonNullable<Json>
           open_reasons: string | null
+          operative_name: string | null
+          productivity_ideas: string
+          read_at: string | null
+          read_by: string | null
           report_date: string
+          signed_off_by: string | null
           submitted_at: string
           submitted_by: string | null
           team_id: string
@@ -352,14 +359,21 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          contract?: string
           created_at?: string
           general_notes?: string | null
           id?: string
+          job_notes?: NonNullable<Json>
           jobs_completed?: NonNullable<Json>
           jobs_open?: NonNullable<Json>
           jobs_visited?: NonNullable<Json>
           open_reasons?: string | null
+          operative_name?: string | null
+          productivity_ideas?: string
+          read_at?: string | null
+          read_by?: string | null
           report_date?: string
+          signed_off_by?: string | null
           submitted_at?: string
           submitted_by?: string | null
           team_id: string
@@ -367,14 +381,21 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          contract?: string
           created_at?: string
           general_notes?: string | null
           id?: string
+          job_notes?: NonNullable<Json>
           jobs_completed?: NonNullable<Json>
           jobs_open?: NonNullable<Json>
           jobs_visited?: NonNullable<Json>
           open_reasons?: string | null
+          operative_name?: string | null
+          productivity_ideas?: string
+          read_at?: string | null
+          read_by?: string | null
           report_date?: string
+          signed_off_by?: string | null
           submitted_at?: string
           submitted_by?: string | null
           team_id?: string

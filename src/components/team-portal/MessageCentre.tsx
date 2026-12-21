@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { MessageSquare, ArrowLeft, Volume2, Check, CheckCheck } from 'lucide-react';
+import { MessageSquare, ArrowLeft, Volume2, Check, CheckCheck, BellRing } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 import { format, isToday, isYesterday } from 'date-fns';
@@ -30,6 +32,20 @@ export const MessageCentre = ({ teamId, teamName }: MessageCentreProps) => {
   const [isLoading, setIsLoading] = useState(false);
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const { toast } = useToast();
+  // Alerts already seen on this screen, so each one pops up only once.
+  const knownIds = useRef(new Set<string>());
+  const firstLoadDone = useRef(false);
+  /** Pops up each new alert once. `quiet` is the first load, where everything is already old. */
+  const announce = useCallback((list: Message[], quiet = false) => {
+    for (const m of list) {
+      if (!knownIds.current.has(m.id) && !quiet && !m.is_read && m.message_type === 'alert' && m.message_text) {
+        const [title, ...rest] = m.message_text.split('\n');
+        toast({ title, description: rest.join(' ') || undefined });
+      }
+      knownIds.current.add(m.id);
+    }
+  }, [toast]);
 
   const fetchMessages = useCallback(async () => {
     try {
@@ -45,13 +61,15 @@ export const MessageCentre = ({ teamId, teamName }: MessageCentreProps) => {
       
       if (response.ok) {
         const result = await response.json();
+        announce(result.messages || [], !firstLoadDone.current);
+        firstLoadDone.current = true;
         setMessages(result.messages || []);
         setUnreadCount((result.messages || []).filter((m: Message) => !m.is_read).length);
       }
     } catch (err) {
       console.error('Error fetching messages:', err);
     }
-  }, [teamId]);
+  }, [teamId, announce]);
 
   const markAsRead = useCallback(async () => {
     if (unreadCount === 0) return;
@@ -92,14 +110,15 @@ export const MessageCentre = ({ teamId, teamName }: MessageCentreProps) => {
         { event: 'INSERT', schema: 'public', table: 'team_messages', filter: `team_id=eq.${teamId}` },
         (payload) => {
           const newMsg = payload.new as Message;
-          setMessages(prev => [newMsg, ...prev]);
+          announce([newMsg]);
+          setMessages(prev => prev.some(m => m.id === newMsg.id) ? prev : [newMsg, ...prev]);
           setUnreadCount(prev => prev + 1);
         }
       )
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [teamId]);
+  }, [teamId, announce]);
 
   // Mark as read when opening
   useEffect(() => {
@@ -137,6 +156,7 @@ export const MessageCentre = ({ teamId, teamName }: MessageCentreProps) => {
         size="icon"
         className="h-8 w-8 text-primary-foreground/80 hover:text-primary-foreground hover:bg-white/10 relative"
         onClick={() => setIsOpen(true)}
+        aria-label={unreadCount > 0 ? `Alerts and messages, ${unreadCount} new` : 'Alerts and messages'}
       >
         <MessageSquare className="h-3.5 w-3.5" />
         {unreadCount > 0 && (
@@ -147,7 +167,8 @@ export const MessageCentre = ({ teamId, teamName }: MessageCentreProps) => {
       </Button>
 
       {/* Fullscreen message panel overlay */}
-      {isOpen && (
+      {/* Drawn at the top of the page so the sync bar can never sit over it. */}
+      {isOpen && createPortal(
         <div className="fixed inset-0 z-[2147483646] bg-background flex flex-col safe-area-bottom safe-area-left safe-area-right">
           {/* Floating Back button — fixed position, max z-index, can never be covered */}
           <button
@@ -173,7 +194,7 @@ export const MessageCentre = ({ teamId, teamName }: MessageCentreProps) => {
             </div>
             <div className="flex items-center gap-2 px-1">
               <MessageSquare className="h-5 w-5" />
-              <h2 className="text-sm font-bold">Messages</h2>
+              <h2 className="text-sm font-bold">Alerts &amp; messages</h2>
             </div>
           </div>
 
@@ -182,8 +203,8 @@ export const MessageCentre = ({ teamId, teamName }: MessageCentreProps) => {
             {messages.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
                 <MessageSquare className="h-12 w-12 opacity-20" />
-                <p className="text-sm">No messages yet</p>
-                <p className="text-xs text-center">Messages from your manager will appear here</p>
+                <p className="text-sm">Nothing here yet</p>
+                <p className="text-xs text-center">New job alerts and messages from the office appear here</p>
               </div>
             ) : (
               messages.map((msg) => (
@@ -213,7 +234,17 @@ export const MessageCentre = ({ teamId, teamName }: MessageCentreProps) => {
                     </div>
                   </div>
 
-                  {msg.message_text && (
+                  {msg.message_type === 'alert' && msg.message_text ? (
+                    <div className="flex items-start gap-2">
+                      <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-foreground">{msg.message_text.split('\n')[0]}</p>
+                        <p className="text-sm text-foreground/90 whitespace-pre-wrap leading-relaxed">
+                          {msg.message_text.split('\n').slice(1).join('\n')}
+                        </p>
+                      </div>
+                    </div>
+                  ) : msg.message_text && (
                     <p className="text-sm text-foreground/90 whitespace-pre-wrap leading-relaxed">
                       {msg.message_text}
                     </p>
@@ -237,7 +268,8 @@ export const MessageCentre = ({ teamId, teamName }: MessageCentreProps) => {
               ))
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

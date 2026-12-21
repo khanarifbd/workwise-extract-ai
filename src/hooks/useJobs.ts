@@ -637,6 +637,21 @@ export const useJobs = (categoryId?: string, options?: { enabled?: boolean }) =>
         return;
       }
 
+      // Team changes are also kept in the team's phone app, under Alerts & messages,
+      // so they can be read later even when the phone alert was missed.
+      if (data.type === 'assigned' || data.type === 'unassigned') {
+        const { error: alertError } = await supabase.from('team_messages').insert(
+          teamIds.map((teamId) => ({
+            team_id: teamId,
+            team_name: teamName,
+            sender_name: 'Genie',
+            message_type: 'alert',
+            message_text: `${title}\n${body}`,
+          })),
+        );
+        if (alertError) console.error('Could not save the team alert:', alertError);
+      }
+
       for (const teamId of teamIds) {
         const request = {
           body: { teamId, title, body, data },

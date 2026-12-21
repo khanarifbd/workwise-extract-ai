@@ -1,201 +1,340 @@
-import { useEffect, useState, useCallback } from 'react';
-import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
+import { Check, ChevronDown, ChevronRight, ClipboardList, Lightbulb, Loader2, PenLine, RefreshCw, Search, StickyNote, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Loader2, RefreshCw, Calendar, FileText, CheckCircle2, AlertTriangle, Briefcase } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
-import { format } from 'date-fns';
-
-interface JobLine {
-  jobId: string;
-  jobNumber: string;
-  address?: string;
-  reason?: string;
-}
-
-interface EODReport {
-  id: string;
-  team_id: string;
-  team_name: string;
-  report_date: string;
-  jobs_visited: JobLine[];
-  jobs_completed: JobLine[];
-  jobs_open: JobLine[];
-  open_reasons: string;
-  general_notes: string;
-  submitted_by: string | null;
-  submitted_at: string;
-}
+import { cn } from '@/lib/utils';
+import { useToast } from '@/hooks/use-toast';
+import { setEodRead, useEodReports, useEodTeams } from '@/hooks/useEodReports';
+import { catalogueEod, eodCounts, eodDate, eodDayLabel, eodJobTitle, eodMatches, type EodReport } from '@/lib/eodReport';
 
 const todayStrGMT = () => new Date().toISOString().slice(0, 10);
 
-export const EODReportsPanel = () => {
-  const [reports, setReports] = useState<EODReport[]>([]);
-  const [missingTeams, setMissingTeams] = useState<{ team_id: string; team_name: string }[]>([]);
-  const [date, setDate] = useState(todayStrGMT());
-  const [loading, setLoading] = useState(false);
+const relativeDay = (day: string, today: string) => {
+  const diff = Math.round((eodDate(today).getTime() - eodDate(day).getTime()) / 86_400_000);
+  return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : null;
+};
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [reportsRes, dmTeamsRes] = await Promise.all([
-        supabase
-          .from('eod_reports')
-          .select('*')
-          .eq('report_date', date)
-          .order('submitted_at', { ascending: false }),
-        supabase
-          .from('team_notification_settings')
-          .select('team_id, team_name')
-          .eq('team_type', 'dm')
-          .eq('is_paused', false),
-      ]);
-      const all = (reportsRes.data || []) as unknown as EODReport[];
-      setReports(all);
-      const submittedIds = new Set(all.map((r) => r.team_id));
-      const dm = (dmTeamsRes.data || []) as { team_id: string; team_name: string }[];
-      setMissingTeams(dm.filter((t) => !submittedIds.has(t.team_id)));
-    } finally {
-      setLoading(false);
-    }
-  }, [date]);
+const Section = ({ icon: Icon, title, children }: { icon: typeof StickyNote; title: string; children: React.ReactNode }) => (
+  <div>
+    <h4 className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+      <Icon className="h-3.5 w-3.5" />
+      {title}
+    </h4>
+    {children}
+  </div>
+);
 
-  useEffect(() => { load(); }, [load]);
-
-  // Realtime subscription for new submissions
-  useEffect(() => {
-    const channel = supabase
-      .channel('eod-reports-admin')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'eod_reports' },
-        () => load(),
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [load]);
+const ReportRow = ({ report, open, onToggle, onRead }: {
+  report: EodReport;
+  open: boolean;
+  onToggle: () => void;
+  onRead: (read: boolean) => void;
+}) => {
+  const counts = eodCounts(report);
+  const unread = !report.read_at;
+  const operative = report.operative_name || report.team_name;
+  const jobs = report.job_notes || [];
+  const preview = report.general_notes || jobs.find((j) => j.note)?.note || '';
 
   return (
-    <Card className="p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <div className="flex items-center gap-2">
-          <FileText className="h-5 w-5 text-red-600" />
-          <h2 className="text-lg font-bold">End-of-Day Reports</h2>
-          <Badge variant="outline" className="text-xs">DM Teams</Badge>
-        </div>
-        <div className="flex items-center gap-2">
-          <Calendar className="h-4 w-4 text-muted-foreground" />
-          <Input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="h-8 w-40 text-sm"
-          />
-          <Button size="sm" variant="outline" onClick={load} disabled={loading}>
-            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-          </Button>
-        </div>
-      </div>
+    <li className={cn('border-b border-border last:border-b-0', open && 'bg-muted/30')}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-muted/50 sm:px-4"
+      >
+        <ChevronRight className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
+        <span
+          className={cn('h-2 w-2 shrink-0 rounded-full', unread ? 'bg-primary' : 'bg-transparent')}
+          aria-label={unread ? 'Not read yet' : undefined}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            <span className={cn('text-sm text-foreground', unread ? 'font-bold' : 'font-medium')}>{operative}</span>
+            {operative !== report.team_name && <span className="text-xs text-muted-foreground">{report.team_name}</span>}
+          </span>
+          {!open && preview && <span className="block truncate text-xs text-muted-foreground">{preview}</span>}
+        </span>
+        <span className="hidden shrink-0 items-center gap-1.5 text-[11px] font-medium sm:flex">
+          {counts.jobs > 0 && <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">{counts.jobs} job{counts.jobs === 1 ? '' : 's'}</span>}
+          {counts.finished > 0 && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">{counts.finished} finished</span>}
+          {counts.notFinished > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{counts.notFinished} not finished</span>}
+        </span>
+        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{format(new Date(report.submitted_at), 'HH:mm')}</span>
+      </button>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
-        <Card className="p-3 bg-emerald-50 dark:bg-emerald-900/20 border-emerald-300">
-          <p className="text-xs text-muted-foreground">Submitted</p>
-          <p className="text-2xl font-bold text-emerald-700">{reports.length}</p>
-        </Card>
-        <Card className="p-3 bg-red-50 dark:bg-red-900/20 border-red-300">
-          <p className="text-xs text-muted-foreground">Outstanding</p>
-          <p className="text-2xl font-bold text-red-700">{missingTeams.length}</p>
-        </Card>
-        <Card className="p-3 bg-blue-50 dark:bg-blue-900/20 border-blue-300">
-          <p className="text-xs text-muted-foreground">DM Teams Total</p>
-          <p className="text-2xl font-bold text-blue-700">{reports.length + missingTeams.length}</p>
-        </Card>
-      </div>
+      {open && (
+        <div className="space-y-4 px-4 pb-4 pt-1 pl-[3.25rem] sm:pl-[4.25rem]">
+          {jobs.length > 0 && (
+            <Section icon={ClipboardList} title={`Jobs (${jobs.length})`}>
+              <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-background">
+                {jobs.map((j, i) => (
+                  <li key={i} className="px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-sm font-semibold text-foreground">{eodJobTitle(j)}</span>
+                      {j.status === 'finished' && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">Finished</span>}
+                      {j.status === 'not_finished' && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">Not finished</span>}
+                    </div>
+                    {j.address && <p className="text-xs text-muted-foreground">{j.address}</p>}
+                    {j.note && <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">{j.note}</p>}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
 
-      {missingTeams.length > 0 && (
-        <div className="mb-4 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-300">
-          <div className="flex items-center gap-2 mb-2">
-            <AlertTriangle className="h-4 w-4 text-red-600" />
-            <span className="text-sm font-bold text-red-700">Outstanding teams</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {missingTeams.map((t) => (
-              <Badge key={t.team_id} variant="destructive" className="text-[11px]">
-                {t.team_name}
-              </Badge>
-            ))}
+          {report.general_notes && (
+            <Section icon={StickyNote} title="General notes about the day">
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">{report.general_notes}</p>
+            </Section>
+          )}
+
+          {report.productivity_ideas && (
+            <Section icon={Lightbulb} title="Ideas on increasing productivity">
+              <p className="whitespace-pre-wrap rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-foreground/90 dark:bg-amber-900/15">
+                {report.productivity_ideas}
+              </p>
+            </Section>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <PenLine className="h-3.5 w-3.5" />
+              Signed off by <span className="font-semibold text-foreground">{report.signed_off_by || operative}</span>
+              · sent {format(new Date(report.submitted_at), 'HH:mm')}
+              {report.read_at && <> · read {format(new Date(report.read_at), 'd MMM HH:mm')}</>}
+            </p>
+            <div className="flex items-center gap-2">
+              {unread ? (
+                <Button size="sm" onClick={() => onRead(true)} className="gap-1.5">
+                  <Check className="h-4 w-4" />
+                  Mark as read and close
+                </Button>
+              ) : (
+                <>
+                  <Button size="sm" variant="ghost" onClick={() => onRead(false)}>Mark as unread</Button>
+                  <Button size="sm" variant="outline" onClick={onToggle}>Close</Button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
+    </li>
+  );
+};
 
-      <div className="space-y-3">
-        {reports.length === 0 ? (
-          <p className="text-sm text-muted-foreground text-center py-8">
-            No EOD reports for {format(new Date(date), 'd MMM yyyy')}.
+export const EODReportsPanel = () => {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const search = searchParams.get('eodSearch') || '';
+  const unreadOnly = searchParams.get('eodUnread') === '1';
+  const setParam = (key: string, value: string | null) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (value) next.set(key, value);
+      else next.delete(key);
+      return next;
+    }, { replace: true });
+
+  const { reports, isLoading, error, hasOlder, loadOlder, isLoadingOlder, refresh, isRefreshing, loadedFrom } = useEodReports();
+  const { data: teams = [] } = useEodTeams();
+  const today = todayStrGMT();
+
+  const [openReports, setOpenReports] = useState<Set<string>>(new Set());
+  // Days are open or closed by hand; until touched, only the newest day is open.
+  const [dayOpen, setDayOpen] = useState<Record<string, boolean>>({});
+  const [showWaiting, setShowWaiting] = useState(false);
+
+  const shown = useMemo(
+    () => reports.filter((r) => (!unreadOnly || !r.read_at || openReports.has(r.id)) && eodMatches(r, search)),
+    [reports, unreadOnly, search, openReports],
+  );
+  const months = useMemo(() => catalogueEod(shown), [shown]);
+  const newestDay = months[0]?.days[0]?.date;
+  const filtering = search.trim() !== '' || unreadOnly;
+  const isDayOpen = (date: string) => dayOpen[date] ?? (filtering || date === newestDay);
+
+  const unreadTotal = reports.filter((r) => !r.read_at).length;
+  const todayReports = reports.filter((r) => r.report_date === today);
+  const waiting = teams.filter((t) => !todayReports.some((r) => t.ids.includes(r.team_id) || r.team_name === t.name));
+
+  const toggleReport = (id: string) =>
+    setOpenReports((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const markRead = async (report: EodReport, read: boolean) => {
+    if (read) setOpenReports((prev) => { const next = new Set(prev); next.delete(report.id); return next; });
+    try {
+      await setEodRead(report.id, read);
+      await queryClient.invalidateQueries({ queryKey: ['eod'] });
+    } catch {
+      toast({ title: 'Could not save', description: 'The report was not marked. Please try again.', variant: 'destructive' });
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-border bg-card">
+      {/* Heading and tools */}
+      <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-bold text-foreground">End of Day reports</h2>
+          <p className="text-xs text-muted-foreground">
+            {unreadTotal > 0 ? `${unreadTotal} not read yet` : 'All read'} · sent by the teams from their phones
           </p>
+        </div>
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setParam('eodSearch', e.target.value || null)}
+            placeholder="Search name, job or words"
+            aria-label="Search End of Day reports"
+            className="h-9 pl-8 pr-8 text-sm"
+          />
+          {search && (
+            <button type="button" aria-label="Clear search" onClick={() => setParam('eodSearch', null)} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        <Button
+          size="sm"
+          variant={unreadOnly ? 'default' : 'outline'}
+          aria-pressed={unreadOnly}
+          onClick={() => setParam('eodUnread', unreadOnly ? null : '1')}
+        >
+          Unread only
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => refresh()} disabled={isRefreshing} aria-label="Refresh reports">
+          {isRefreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+        </Button>
+      </div>
+
+      {/* Today at a glance */}
+      {teams.length > 0 && (
+        <div className="border-b border-border bg-muted/30 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            <span className="font-semibold text-foreground">Today</span>
+            <span className="text-emerald-700 dark:text-emerald-400"><span className="font-bold tabular-nums">{todayReports.length}</span> received</span>
+            {waiting.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowWaiting((v) => !v)}
+                aria-expanded={showWaiting}
+                className="flex items-center gap-1 text-muted-foreground hover:text-foreground"
+              >
+                <span className="font-bold tabular-nums">{waiting.length}</span> not sent yet
+                <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', showWaiting && 'rotate-180')} />
+              </button>
+            ) : (
+              <span className="text-muted-foreground">Every team has sent theirs</span>
+            )}
+          </div>
+          {showWaiting && waiting.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {waiting.map((t) => (
+                <span key={t.name} className="rounded-full border border-border bg-background px-2.5 py-0.5 text-xs text-muted-foreground">{t.name}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* The catalogue */}
+      <div className="p-4">
+        {isLoading ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading reports…
+          </div>
+        ) : error ? (
+          <div className="py-12 text-center">
+            <p className="text-sm text-destructive">The reports could not be loaded.</p>
+            <Button size="sm" variant="outline" className="mt-3" onClick={() => refresh()}>Try again</Button>
+          </div>
+        ) : months.length === 0 ? (
+          <div className="py-12 text-center">
+            <ClipboardList className="mx-auto mb-3 h-10 w-10 text-muted-foreground/40" />
+            <p className="text-sm font-medium text-foreground">
+              {filtering ? 'No report matches.' : 'No End of Day reports yet.'}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {filtering ? 'Try other words, or turn off Unread only.' : 'Reports appear here as soon as a team presses EOD on their phone and sends one.'}
+            </p>
+          </div>
         ) : (
-          reports.map((r) => (
-            <Card key={r.id} className="p-3">
-              <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-bold text-sm">{r.team_name}</h3>
-                  <Badge className="bg-emerald-600 text-white text-[10px]">
-                    <CheckCircle2 className="h-2.5 w-2.5 mr-0.5" /> Submitted
-                  </Badge>
+          <div className="space-y-6">
+            {months.map((month) => (
+              <section key={month.month}>
+                <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">{month.month}</h3>
+                <div className="space-y-2">
+                  {month.days.map((day) => {
+                    const open = isDayOpen(day.date);
+                    const tag = relativeDay(day.date, today);
+                    return (
+                      <div key={day.date} className="overflow-hidden rounded-lg border border-border bg-background">
+                        <button
+                          type="button"
+                          onClick={() => setDayOpen((prev) => ({ ...prev, [day.date]: !open }))}
+                          aria-expanded={open}
+                          className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-muted/50 sm:px-4"
+                        >
+                          <ChevronRight className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
+                          <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
+                            {eodDayLabel(day.date)}
+                            {tag && <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">{tag}</span>}
+                          </span>
+                          {day.unread > 0 && (
+                            <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground">{day.unread} unread</span>
+                          )}
+                          <span className="text-xs tabular-nums text-muted-foreground">
+                            {day.reports.length} report{day.reports.length === 1 ? '' : 's'}
+                          </span>
+                        </button>
+                        {open && (
+                          <ul className="border-t border-border">
+                            {day.reports.map((r) => (
+                              <ReportRow
+                                key={r.id}
+                                report={r}
+                                open={openReports.has(r.id)}
+                                onToggle={() => toggleReport(r.id)}
+                                onRead={(read) => markRead(r, read)}
+                              />
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-                <span className="text-[11px] text-muted-foreground">
-                  {format(new Date(r.submitted_at), 'HH:mm')} • {r.submitted_by}
-                </span>
-              </div>
+              </section>
+            ))}
+          </div>
+        )}
 
-              <div className="grid grid-cols-3 gap-2 text-xs mb-2">
-                <div className="bg-blue-50 dark:bg-blue-900/30 p-2 rounded">
-                  <p className="font-semibold text-blue-700 flex items-center gap-1">
-                    <Briefcase className="h-3 w-3" /> Visited
-                  </p>
-                  <p className="text-lg font-bold">{r.jobs_visited?.length || 0}</p>
-                </div>
-                <div className="bg-emerald-50 dark:bg-emerald-900/30 p-2 rounded">
-                  <p className="font-semibold text-emerald-700">Completed</p>
-                  <p className="text-lg font-bold">{r.jobs_completed?.length || 0}</p>
-                </div>
-                <div className="bg-amber-50 dark:bg-amber-900/30 p-2 rounded">
-                  <p className="font-semibold text-amber-700">Still Open</p>
-                  <p className="text-lg font-bold">{r.jobs_open?.length || 0}</p>
-                </div>
-              </div>
-
-              {r.jobs_open && r.jobs_open.length > 0 && (
-                <details className="mt-2 text-xs">
-                  <summary className="cursor-pointer font-semibold text-amber-700">
-                    Reasons jobs are still open ({r.jobs_open.length})
-                  </summary>
-                  <ul className="mt-1.5 space-y-1 ml-3">
-                    {r.jobs_open.map((j) => (
-                      <li key={j.jobId} className="border-l-2 border-amber-400 pl-2">
-                        <span className="font-semibold">#{j.jobNumber}</span> — {j.address}
-                        {j.reason && <p className="text-muted-foreground italic">{j.reason}</p>}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-
-              {r.open_reasons && (
-                <p className="text-[11px] mt-2 italic text-muted-foreground">
-                  <span className="font-semibold">Summary:</span> {r.open_reasons}
-                </p>
-              )}
-              {r.general_notes && (
-                <p className="text-[11px] mt-1 text-muted-foreground">
-                  <span className="font-semibold">Notes:</span> {r.general_notes}
-                </p>
-              )}
-            </Card>
-          ))
+        {!isLoading && !error && (hasOlder || loadedFrom) && (
+          <div className="mt-6 flex flex-col items-center gap-2 text-xs text-muted-foreground">
+            {hasOlder ? (
+              <Button size="sm" variant="outline" onClick={() => loadOlder()} disabled={isLoadingOlder}>
+                {isLoadingOlder && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                Show older reports
+              </Button>
+            ) : reports.length > 0 ? (
+              <span>That is every report.</span>
+            ) : null}
+          </div>
         )}
       </div>
-    </Card>
+    </div>
   );
 };

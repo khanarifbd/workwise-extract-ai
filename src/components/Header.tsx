@@ -120,6 +120,7 @@ export const Header = ({ onExport, jobCount, onJobClick, onRefresh, overdueCount
     Cecil: { dot: 'bg-amber-500', text: 'text-amber-600 dark:text-amber-400', hover: 'hover:bg-amber-500/10' },
     Suki: { dot: 'bg-blue-500', text: 'text-blue-600 dark:text-blue-400', hover: 'hover:bg-blue-500/10' },
     Helen: { dot: 'bg-rose-500', text: 'text-rose-600 dark:text-rose-400', hover: 'hover:bg-rose-500/10' },
+    Anj: { dot: 'bg-violet-500', text: 'text-violet-600 dark:text-violet-400', hover: 'hover:bg-violet-500/10' },
   };
 
   return (
@@ -167,7 +168,7 @@ export const Header = ({ onExport, jobCount, onJobClick, onRefresh, overdueCount
 
           {/* ─── Right: Compact action row (scrolls sideways when the screen is narrower than it) ─── */}
           <div className="flex items-center gap-1 min-w-0 max-w-full overflow-x-auto scrollbar-hide">
-            {/* Admin Notes: 3 compact pills */}
+            {/* Admin Notes: one compact pill per person */}
             {onShowAdminNotes && (
               <div className="flex items-center gap-0.5 mr-1">
                 {ADMIN_USERS.map(admin => {

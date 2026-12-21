@@ -49,6 +49,7 @@ import { ActionHub } from '@/components/ActionHub';
 import { downloadReferBackJobPDF } from '@/components/ReferBackJobPDF';
 import { useJobAlerts } from '@/hooks/useJobAlerts';
 import { useOverdueNotifications } from '@/hooks/useOverdueNotifications';
+import { useUnreadEodCount } from '@/hooks/useEodReports';
 import { useUrlState } from '@/hooks/useUrlState';
 
 import { useToast } from '@/hooks/use-toast';
@@ -130,6 +131,7 @@ const Index = () => {
   const [showTeamMetrics, setShowTeamMetrics] = useState(false);
   const [showAdminNotes, setShowAdminNotes] = useState(false);
   const [adminNotesAdmin, setAdminNotesAdmin] = useState<string>('Cecil');
+  const unreadEodCount = useUnreadEodCount();
   const [adminNotesJobId, setAdminNotesJobId] = useState<string | null>(null);
   const [showBulkUpload, setShowBulkUpload] = useState(false);
   const [bulkUploadInitialFiles, setBulkUploadInitialFiles] = useState<Array<{ file: File; type: FileType }>>([]);
@@ -1898,6 +1900,13 @@ const Index = () => {
               }`}
             >
               EOD REPORTS
+              {unreadEodCount > 0 && (
+                <span className={`px-1.5 py-0.5 text-xs font-bold rounded-full ${
+                  activeDatabaseTab === 'eod' ? 'bg-white/20 text-white' : 'bg-rose-600 text-white'
+                }`}>
+                  {unreadEodCount}
+                </span>
+              )}
             </button>
           </div>
 

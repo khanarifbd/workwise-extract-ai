@@ -45,10 +45,11 @@ Deno.serve(async (req) => {
   const today = new Date().toISOString().slice(0, 10);
   const { data } = await supabase
     .from("eod_reports")
-    .select("id")
+    .select("id, report_date, operative_name, job_notes, general_notes, productivity_ideas, signed_off_by, submitted_at")
     .eq("team_id", teamId)
     .eq("report_date", today)
     .maybeSingle();
 
-  return json({ submitted: !!data });
+  // The team's own report for today, so the phone can show and change it.
+  return json({ submitted: !!data, report: data || null });
 });

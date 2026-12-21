@@ -57,6 +57,13 @@
       "when": 1797884237609,
       "tag": "0007_bulk_team_assignment_single_alert",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797890772516,
+      "tag": "0008_eod_report_template_fields",
+      "breakpoints": true
     }
   ]
 }

@@ -57,6 +57,18 @@ export const ADMIN_USERS = [
     headerText: 'text-rose-600 dark:text-rose-400',
     headerHover: 'hover:bg-rose-50 dark:hover:bg-rose-950',
   },
+  {
+    name: 'Anj',
+    title: 'OPS Director',
+    color: 'bg-violet-500',
+    lightBg: 'bg-violet-50 dark:bg-violet-950/30',
+    textColor: 'text-violet-700 dark:text-violet-300',
+    ring: 'ring-violet-300 dark:ring-violet-700',
+    accent: 'text-violet-500',
+    headerBorder: 'border-violet-300 dark:border-violet-700',
+    headerText: 'text-violet-600 dark:text-violet-400',
+    headerHover: 'hover:bg-violet-50 dark:hover:bg-violet-950',
+  },
 ] as const;
 
 interface OpsNote {
