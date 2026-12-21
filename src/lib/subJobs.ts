@@ -116,3 +116,44 @@ export function withMainJobs<T extends Row>(matched: T[], all: T[], includeAllSu
   }
   return out;
 }
+
+/** The main job's number, read from a sub-job number such as `BAS-1001-S07`. */
+export const mainJobNumberOf = (subJobNumber: string): string => subJobNumber.replace(/-S\d+$/i, '');
+
+/** The short part of a sub-job number: `S07` for `BAS-1001-S07`. */
+export const shortSubJobNumber = (subJobNumber: string): string => {
+  const match = subJobNumber.match(/-(S\d+)$/i);
+  return match ? match[1].toUpperCase() : subJobNumber;
+};
+
+export type PhoneListItem<T> =
+  | { kind: 'job'; job: T }
+  | { kind: 'group'; parentId: string; parentNumber: string; jobs: T[] };
+
+/**
+ * How a phone lists jobs: sub-jobs that share a main job fold into one card for
+ * that address, placed where the first of them stood. A team that has only one
+ * sub-job of an address sees it as an ordinary job card.
+ */
+export function groupForPhone<T extends Row>(jobs: T[]): PhoneListItem<T>[] {
+  const byParent = new Map<string, T[]>();
+  for (const job of jobs) {
+    if (!job.parentJobId || job.parentJobId === job.id) continue;
+    const list = byParent.get(job.parentJobId);
+    if (list) list.push(job);
+    else byParent.set(job.parentJobId, [job]);
+  }
+  const placed = new Set<string>();
+  const out: PhoneListItem<T>[] = [];
+  for (const job of jobs) {
+    const siblings = job.parentJobId ? byParent.get(job.parentJobId) : undefined;
+    if (!siblings || siblings.length < 2) {
+      out.push({ kind: 'job', job });
+    } else if (!placed.has(job.parentJobId!)) {
+      placed.add(job.parentJobId!);
+      const ordered = [...siblings].sort((a, b) => naturalCompare(a.jobNumber, b.jobNumber));
+      out.push({ kind: 'group', parentId: job.parentJobId!, parentNumber: mainJobNumberOf(ordered[0].jobNumber), jobs: ordered });
+    }
+  }
+  return out;
+}

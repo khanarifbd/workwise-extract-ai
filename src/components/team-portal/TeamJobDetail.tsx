@@ -8,7 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Slider } from '@/components/ui/slider';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { ArrowLeft, MapPin, Phone, Calendar, Save, Camera, Upload, Loader2, CheckCircle2, Clock, FileText, ChevronDown, CheckSquare, AlertCircle, File, X, Image, Video, Square, CheckSquare2, Edit3, Check, Languages, AlertTriangle, Ban, Wrench } from 'lucide-react';
+import { ArrowLeft, MapPin, Phone, Calendar, Save, Camera, Upload, Loader2, CheckCircle2, Clock, FileText, ChevronDown, CheckSquare, AlertCircle, File, X, Image, Video, Square, CheckSquare2, Edit3, Check, Languages, AlertTriangle, Ban, Wrench, Award } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -81,7 +81,18 @@ export const TeamJobDetail = ({
   const [fileUploadProgress, setFileUploadProgress] = useState<Record<string, number>>({});
   const [newVideos, setVideos] = useState<string[]>([]);
   const [newPhotos, setPhotos] = useState<string[]>([]);
-  const [newDocuments, setDocuments] = useState<{ name: string; url: string; type: string }[]>([]);
+  const [newDocuments, setDocuments] = useState<{ name: string; url: string; type: string; certificate?: boolean }[]>([]);
+  // Before / After: which stage the next photos are taken for, and the stage of each new photo
+  const [photoStage, setPhotoStageState] = useState<'before' | 'after'>(
+    () => ((job.attachments || []).some(a => a.type === 'image' && a.category !== 'certificate') ? 'after' : 'before'),
+  );
+  const photoStageRef = useRef(photoStage);
+  const setPhotoStage = (stage: 'before' | 'after') => { photoStageRef.current = stage; setPhotoStageState(stage); };
+  const [photoStages, setPhotoStages] = useState<Record<string, 'before' | 'after'>>({});
+  const tagPhotos = (urls: string[]) => {
+    const stage = photoStageRef.current;
+    setPhotoStages(prev => ({ ...prev, ...Object.fromEntries(urls.map(u => [u, stage])) }));
+  };
   const [workItemUpdates, setWorkItemUpdates] = useState<Record<string, { isConfirmed?: boolean; hasModification?: boolean; variation?: string }>>({});
   const [expandedSections, setExpandedSections] = useState({
     details: false,
@@ -93,9 +104,9 @@ export const TeamJobDetail = ({
   });
 
   // Extract existing saved attachments from job and render them through signed URLs
-  const existingPhotoAttachments = useMemo(() => (job.attachments || []).filter(a => a.type === 'image'), [job.attachments]);
+  const existingPhotoAttachments = useMemo(() => (job.attachments || []).filter(a => a.type === 'image' && a.category !== 'certificate'), [job.attachments]);
   const existingVideoAttachments = useMemo(() => (job.attachments || []).filter(a => a.type === 'video'), [job.attachments]);
-  const existingDocumentAttachments = useMemo(() => (job.attachments || []).filter(a => a.type === 'document'), [job.attachments]);
+  const existingDocumentAttachments = useMemo(() => (job.attachments || []).filter(a => a.type === 'document' || (a.category === 'certificate' && a.type !== 'video')), [job.attachments]);
   const attachmentUrlContext = useMemo(() => ({ teamId, jobId: job.id }), [teamId, job.id]);
   const existingPhotoDisplayUrls = useJobAttachmentDisplayUrls(existingPhotoAttachments, attachmentUrlContext);
   const existingVideoDisplayUrls = useJobAttachmentDisplayUrls(existingVideoAttachments, attachmentUrlContext);
@@ -105,7 +116,8 @@ export const TeamJobDetail = ({
   const existingDocuments = existingDocumentAttachments.map((a, index) => ({
     name: a.name,
     url: getAttachmentDisplayUrl(a, existingDocumentDisplayUrls, index),
-    type: a.type || 'application/octet-stream'
+    type: a.type || 'application/octet-stream',
+    certificate: a.category === 'certificate',
   }));
 
   // Combined arrays for display
@@ -139,6 +151,7 @@ export const TeamJobDetail = ({
       }
     },
     onComplete: (urls) => {
+      tagPhotos(urls);
       setPhotos(prev => [...prev, ...urls]);
       setUploadingPhotos(false);
       setBatchUploadProgress(0);
@@ -365,6 +378,9 @@ export const TeamJobDetail = ({
     }));
   };
 
+  // The Before / After choice of each photo about to be saved
+  const stagesFor = (urls: string[]) => Object.fromEntries(urls.filter(u => photoStages[u]).map(u => [u, photoStages[u]]));
+
   const handleSave = async () => {
     setIsSaving(true);
 
@@ -380,6 +396,7 @@ export const TeamJobDetail = ({
       isOngoing,
       ongoingReason: isOngoing ? ongoingReason : '', // Only save reason if ongoing
       photos: uploadedPhotos.length > 0 ? uploadedPhotos : undefined,
+      photoStages: uploadedPhotos.length > 0 ? stagesFor(uploadedPhotos) : undefined,
       videos: uploadedVideos.length > 0 ? uploadedVideos : undefined,
       documents: uploadedDocs.length > 0 ? uploadedDocs : undefined,
       workItemUpdates: Object.keys(workItemUpdates).length > 0 ? workItemUpdates : undefined,
@@ -555,6 +572,7 @@ export const TeamJobDetail = ({
         progress: 100,
         notes: notes,
         photos: newPhotos.filter(p => !p.startsWith('data:')), // Only include uploaded URLs, not base64
+        photoStages: stagesFor(newPhotos),
         videos: newVideos.filter(v => !v.startsWith('data:')),
         documents: newDocuments.filter(d => !d.url.startsWith('data:')),
         workItemUpdates: Object.keys(workItemUpdates).length > 0 ? workItemUpdates : undefined,
@@ -710,7 +728,7 @@ export const TeamJobDetail = ({
   };
 
   // Optimized batch file/document upload with retry
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, asCertificate = false) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
@@ -735,18 +753,18 @@ export const TeamJobDetail = ({
 
     try {
       const batchSize = 3;
-      const results: { name: string; url: string; type: string }[] = [];
+      const results: { name: string; url: string; type: string; certificate?: boolean }[] = [];
       const failed: string[] = [];
       
       for (let i = 0; i < fileArray.length; i += batchSize) {
         const batch = fileArray.slice(i, i + batchSize);
         const batchResults = await Promise.all(
-          batch.map(file => uploadFileWithRetry(file, 'docs'))
+          batch.map(file => uploadFileWithRetry(file, asCertificate ? 'certificates' : 'docs'))
         );
         
         batchResults.forEach((result, idx) => {
           if (result) {
-            results.push(result);
+            results.push(asCertificate ? { ...result, certificate: true } : result);
           } else {
             failed.push(batch[idx].name);
           }
@@ -1389,6 +1407,26 @@ export const TeamJobDetail = ({
                     </div>
                   )}
                   
+                  <div role="group" aria-label="These photos are" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+                    {(['before', 'after'] as const).map(stage => (
+                      <button
+                        key={stage}
+                        type="button"
+                        aria-pressed={photoStage === stage}
+                        onClick={() => setPhotoStage(stage)}
+                        className={cn(
+                          'h-11 rounded-md text-sm font-semibold transition-colors',
+                          photoStage === stage ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground',
+                        )}
+                      >
+                        {stage === 'before' ? 'Before works' : 'After works'}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground -mt-1">
+                    New photos are filed under <span className="font-semibold text-foreground">{photoStage === 'before' ? 'Before works' : 'After works'}</span>.
+                  </p>
+
                   <div className="flex gap-2">
                     {/* Camera capture button */}
                     <label className="flex-1 flex flex-col items-center justify-center h-20 border-2 border-dashed rounded-lg cursor-pointer bg-muted/50 hover:bg-muted transition-colors">
@@ -1494,6 +1532,7 @@ export const TeamJobDetail = ({
                           setUploadingPhotos(true);
                           const retried = await photoBatchUpload.retryFailed('photos');
                           if (retried.length > 0) {
+                            tagPhotos(retried);
                             setPhotos(prev => [...prev, ...retried]);
                             setHasUnsavedChanges(true);
                             toast({
@@ -1526,6 +1565,11 @@ export const TeamJobDetail = ({
                             {isExisting && (
                               <div className="absolute bottom-0 left-0 right-0 bg-success/80 text-success-foreground text-[10px] text-center py-0.5">
                                 Saved
+                              </div>
+                            )}
+                            {!isExisting && photoStages[photo] && (
+                              <div className="absolute bottom-0 left-0 right-0 bg-primary/85 text-primary-foreground text-[10px] font-semibold text-center py-0.5">
+                                {photoStages[photo] === 'before' ? 'Before' : 'After'}
                               </div>
                             )}
                             {!isExisting && (
@@ -1733,7 +1777,7 @@ export const TeamJobDetail = ({
                 <CardTitle className="text-sm sm:text-base flex items-center justify-between">
                   <span className="flex items-center gap-2">
                     <FileText className="h-4 w-4" />
-                    Documents {allDocuments.length > 0 && `(${allDocuments.length})`}
+                    Documents &amp; certificates {allDocuments.length > 0 && `(${allDocuments.length})`}
                   </span>
                   <ChevronDown className={`h-4 w-4 transition-transform ${expandedSections.documents ? 'rotate-180' : ''}`} />
                 </CardTitle>
@@ -1761,6 +1805,20 @@ export const TeamJobDetail = ({
                         </span>
                       </>
                     )}
+                  </label>
+
+                  <label className="flex items-center justify-center gap-2 w-full h-12 border-2 border-dashed border-primary/40 rounded-lg cursor-pointer bg-primary/5 hover:bg-primary/10 transition-colors">
+                    <input
+                      type="file"
+                      accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.heic"
+                      multiple
+                      className="hidden"
+                      aria-label="Upload certificate"
+                      onChange={(e) => handleFileUpload(e, true)}
+                      disabled={uploadingFiles}
+                    />
+                    <Award className="h-4 w-4 text-primary" />
+                    <span className="text-sm font-semibold text-primary">Upload certificate</span>
                   </label>
 
                   {allDocuments.length > 0 && (
@@ -1834,6 +1892,11 @@ export const TeamJobDetail = ({
                               
                               {/* File name */}
                               <p className="text-xs truncate text-center text-foreground">{doc.name}</p>
+                              {doc.certificate && (
+                                <p className="mt-1 flex items-center justify-center gap-1 text-[10px] font-semibold text-primary">
+                                  <Award className="h-3 w-3" /> Certificate
+                                </p>
+                              )}
                               
                               {/* Saved badge */}
                               {isExisting && (

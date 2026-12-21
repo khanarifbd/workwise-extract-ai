@@ -101,7 +101,7 @@ const Index = () => {
   const setActiveCategory = setUrlCategory;
   const jobsReadyToLoad = !!activeCategory;
   
-  const { jobs, isLoading: jobsLoading, addJob, editJob, removeJob, toggleComplete, refreshJobs } = useJobs(activeCategory ?? undefined, { enabled: jobsReadyToLoad });
+  const { jobs, isLoading: jobsLoading, addJob, editJob, notifyTeamChanges, removeJob, toggleComplete, refreshJobs } = useJobs(activeCategory ?? undefined, { enabled: jobsReadyToLoad });
   // Continuously validates that totals/active/complete/booked counts reconcile.
   useMetricsIntegrity(jobs);
   
@@ -754,18 +754,25 @@ const Index = () => {
 
   const handleBatchUpdateTeam = async (jobIds: string[], team1: string | null, team2: string | null, replaceExisting: boolean) => {
     try {
+      // Several jobs at once: each team gets one alert for the lot, not one per job
+      const several = jobIds.length > 1;
+      const changes: { job: Job; before: { team?: string | null; team2?: string | null }; after: { team?: string | null; team2?: string | null } }[] = [];
       for (const jobId of jobIds) {
         const existingJob = jobs.find(j => j.id === jobId);
+        const before = { team: existingJob?.team, team2: existingJob?.team2 };
         if (!replaceExisting && existingJob?.team && team1) {
           // Don't replace — only fill empty slots
-          if (!existingJob.team2 && team1) {
-            await editJob(jobId, { team2: team1 });
+          if (!existingJob.team2 && team1 && existingJob.team !== team1) {
+            await editJob(jobId, { team2: team1 }, { skipTeamAlerts: several });
+            changes.push({ job: existingJob, before, after: { ...before, team2: team1 } });
           }
         } else {
           // Replace or fresh assign
-          await editJob(jobId, { team: team1, team2: team2 });
+          await editJob(jobId, { team: team1, team2: team2 }, { skipTeamAlerts: several });
+          if (existingJob) changes.push({ job: existingJob, before, after: { team: team1, team2 } });
         }
       }
+      if (several) void notifyTeamChanges(changes, activeCategoryInfo?.slug === 'doors' ? 'door' : 'job');
       const teamNames = [team1, team2].filter(Boolean).join(' + ');
       toast({
         title: "Jobs Updated",
@@ -1577,7 +1584,7 @@ const Index = () => {
       <main className="flex-1 container mx-auto px-4 py-3 flex flex-col gap-3">
         {/* Compact Analytics Row — collapsed by default to keep the dashboard clear */}
         <Collapsible open={analyticsOpen} onOpenChange={setAnalyticsOpen} className="bg-section-stats rounded-lg px-3 py-2">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <CollapsibleTrigger asChild>
               <Button variant="ghost" size="sm" className="h-8 px-2 gap-2 text-muted-foreground hover:text-foreground">
                 {analyticsOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
@@ -1586,7 +1593,7 @@ const Index = () => {
                 <span className="text-xs text-muted-foreground">{jobs.length} jobs</span>
               </Button>
             </CollapsibleTrigger>
-            <div className="shrink-0">
+            <div className="min-w-0 max-w-full overflow-x-auto scrollbar-hide">
               <ActionHub />
             </div>
           </div>

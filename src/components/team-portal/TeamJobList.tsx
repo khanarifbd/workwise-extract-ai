@@ -32,6 +32,8 @@ import {
   Languages,
   FolderOpen,
   AlertTriangle,
+  Check,
+  DoorOpen,
 } from 'lucide-react';
 import { format, isValid, isSameMonth, isSameDay, startOfMonth, isToday, isTomorrow, isYesterday } from 'date-fns';
 
@@ -58,6 +60,8 @@ import { TeamOverdueAlert } from './TeamOverdueAlert';
 import { AwabsComplianceBadge } from '@/components/AwabsComplianceBadge';
 import { JobAgeGauge } from '@/components/JobAgeGauge';
 import { cn } from '@/lib/utils';
+import { supabase } from '@/integrations/supabase/client';
+import { groupForPhone, shortSubJobNumber, summariseSubJobs, subJobState } from '@/lib/subJobs';
 
 // Helper to get contrasting text color
 const getContrastTextColor = (hexColor: string): string => {
@@ -477,6 +481,119 @@ export const TeamJobList = ({
   };
 
   // ============ V2 Job Card ============
+  // Sub-jobs (for example the doors of one address) fold into one card per address
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(sessionStorage.getItem('team-portal:open-sub-job-groups') || '[]')); } catch { return new Set(); }
+  });
+  const toggleGroup = (parentId: string) => setOpenGroups(prev => {
+    const next = new Set(prev);
+    if (next.has(parentId)) next.delete(parentId); else next.add(parentId);
+    try { sessionStorage.setItem('team-portal:open-sub-job-groups', JSON.stringify([...next])); } catch { /* ignore */ }
+    return next;
+  });
+  // What one sub-job is called in each category that has them ("door" in Doors)
+  const [subJobWords, setSubJobWords] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let cancelled = false;
+    supabase.from('categories').select('id, slug').eq('allows_sub_jobs', true).then(({ data }) => {
+      if (cancelled || !data) return;
+      setSubJobWords(Object.fromEntries(data.map(c => [c.id, c.slug === 'doors' ? 'door' : 'job'])));
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  const renderSubJobGroup = (parentId: string, parentNumber: string, doors: Job[], showTeamBadge: boolean) => {
+    // Progress counts every door this team has at the address, finished ones included
+    const summary = summariseSubJobs(jobs.filter(j => j.parentJobId === parentId));
+    const word = subJobWords[doors[0].categoryId || ''] || 'job';
+    const isOpen = openGroups.has(parentId);
+    const allDone = doors.every(d => subJobState(d) === 'done');
+    return (
+      <div
+        key={`group-${parentId}`}
+        data-testid="sub-job-group"
+        className={cn(
+          'bg-card rounded-xl border border-border/60 shadow-sm border-l-[4px] overflow-hidden',
+          allDone ? 'border-l-[hsl(var(--success))]' : 'border-l-warning',
+        )}
+      >
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          onClick={() => toggleGroup(parentId)}
+          className="w-full text-left p-3 min-h-[44px] active:bg-muted/50"
+        >
+          <div className="flex items-center gap-1.5 mb-1.5">
+            <span className="font-mono text-[11px] font-bold text-muted-foreground">#{parentNumber}</span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 text-warning px-2 h-[20px] text-[11px] font-bold">
+              <DoorOpen className="h-3 w-3" />
+              {doors.length} {word}{doors.length === 1 ? '' : 's'}
+            </span>
+            <span className="ml-auto flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+              {isOpen ? 'Hide' : 'Show'}
+              {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            </span>
+          </div>
+          {doors[0].address && (
+            <div className="flex items-start gap-1.5 text-sm font-semibold text-foreground">
+              <MapPin className="h-3.5 w-3.5 mt-0.5 flex-shrink-0 text-primary" />
+              <span className="min-w-0 break-words">{doors[0].address}</span>
+            </div>
+          )}
+          <div className="mt-2 flex items-center gap-2">
+            <div className="h-1 flex-1 rounded-full bg-muted overflow-hidden">
+              <div className="h-full rounded-full bg-[hsl(var(--success))] transition-all" style={{ width: `${summary.percentDone}%` }} />
+            </div>
+            <span className="text-[11px] font-medium text-muted-foreground tabular-nums">{summary.done} of {summary.total} done</span>
+          </div>
+        </button>
+        {isOpen && (
+          <ul className="border-t border-border/60 divide-y divide-border/50">
+            {doors.map(door => {
+              const done = subJobState(door) === 'done';
+              const progressValue = door.progress || 0;
+              return (
+                <li key={door.id}>
+                  <button
+                    type="button"
+                    data-testid="sub-job-door"
+                    onClick={() => onSelectJob(door)}
+                    className="w-full min-h-[48px] px-3 py-2 flex items-center gap-2 text-left active:bg-muted/50"
+                  >
+                    <span className="font-mono text-[11px] font-bold text-primary w-8 flex-shrink-0">{shortSubJobNumber(door.jobNumber)}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className={cn('block text-sm font-medium truncate', done ? 'text-muted-foreground' : 'text-foreground')}>{door.name}</span>
+                      {showTeamBadge && door.team && (
+                        <span className="block text-[11px] text-muted-foreground truncate">{[door.team, door.team2].filter(Boolean).join(' + ')}</span>
+                      )}
+                    </span>
+                    {done ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[hsl(var(--success))]/15 text-[hsl(var(--success))] px-2 h-[22px] text-[11px] font-bold flex-shrink-0">
+                        <Check className="h-3 w-3" /> Done
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-muted text-muted-foreground px-2 h-[22px] inline-flex items-center text-[11px] font-bold flex-shrink-0 tabular-nums">
+                        {progressValue > 0 ? `${progressValue}%` : 'To do'}
+                      </span>
+                    )}
+                    <ChevronRight className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  };
+
+  const renderJobs = (list: Job[], showTeamBadge: boolean) =>
+    groupForPhone(list).map(item =>
+      item.kind === 'job'
+        ? renderJobCard(item.job, showTeamBadge)
+        : renderSubJobGroup(item.parentId, item.parentNumber, item.jobs, showTeamBadge),
+    );
+
   const renderJobCard = (job: Job, showTeamBadge: boolean = false) => {
     const alertInfo = shouldShowOngoingAlert(job, false);
     const isOverdue = alertInfo.showAlert && alertInfo.isAutoTriggered;
@@ -911,7 +1028,7 @@ export const TeamJobList = ({
                           </div>
                         </div>
                         <div className="space-y-1.5">
-                          {activeJobs.map((job) => renderJobCard(job, isOpsManager))}
+                          {renderJobs(activeJobs, isOpsManager)}
                         </div>
                       </>
                     ) : (
@@ -954,7 +1071,7 @@ export const TeamJobList = ({
                                     </div>
                                   </CollapsibleTrigger>
                                   <CollapsibleContent className="space-y-1 mt-1.5 ml-2 pl-2">
-                                    {dayJobs.map((job) => renderJobCard(job, isOpsManager))}
+                                    {renderJobs(dayJobs, isOpsManager)}
                                   </CollapsibleContent>
                                 </Collapsible>
                               ))}
@@ -976,7 +1093,7 @@ export const TeamJobList = ({
                               </div>
                             </CollapsibleTrigger>
                             <CollapsibleContent className="space-y-1 mt-1.5 ml-3 pl-3">
-                              {unscheduledJobs.map((job) => renderJobCard(job, false))}
+                              {renderJobs(unscheduledJobs, false)}
                             </CollapsibleContent>
                           </Collapsible>
                         )}

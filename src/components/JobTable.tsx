@@ -352,12 +352,16 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
     setShowTeamSelector(null);
   };
 
+  // Sub-jobs ticked inside one main job's panel, waiting for a team
+  const [panelBulkIds, setPanelBulkIds] = useState<string[] | null>(null);
+
   const handleBulkAssign = useCallback((jobIds: string[], team1: string | null, team2: string | null, replaceExisting: boolean) => {
     if (onBatchUpdateTeam) {
       onBatchUpdateTeam(jobIds, team1, team2, replaceExisting);
       setSelectedJobs(new Set());
     }
     setShowBatchTeamSelector(false);
+    setPanelBulkIds(null);
   }, [onBatchUpdateTeam]);
 
   const handleStatusProgressUpdate = (jobId: string, updates: { status?: JobStatus; progress?: number; progressNotes?: string; isCompleted?: boolean }) => {
@@ -994,7 +998,15 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-lg border border-border bg-card">
+      {panelBulkIds && (
+        <BulkTeamAssignModal
+          selectedJobs={jobs.filter(j => panelBulkIds.includes(j.id))}
+          onAssign={handleBulkAssign}
+          onClose={() => setPanelBulkIds(null)}
+        />
+      )}
+
+      <div data-job-list-scroll className="overflow-x-auto rounded-lg border border-border bg-card">
         {/* Column expand toggle */}
         <div className="flex items-center justify-end px-3 py-1.5 bg-muted/30 border-b border-border">
           <button
@@ -1906,7 +1918,7 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
                 </tr>
                 {rowSubJobs.length > 0 && isParentOpen && (
                   <tr className="hover:bg-transparent">
-                    <td colSpan={40} className="p-0">
+                    <td colSpan={40} className="!p-0">
                       <SubJobPanel
                         parent={job}
                         subJobs={rowSubJobs}
@@ -1925,6 +1937,7 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
                         getTeamColor={getTeamColor}
                         onBookedDateChange={(door, date) => handleBookedDateChange(door.id, date)}
                         onBookingNotesChange={(door, notes) => onUpdateJob({ ...door, bookingNotes: notes })}
+                        onAssignMany={onBatchUpdateTeam ? (ids) => setPanelBulkIds(ids) : undefined}
                         onAdd={allowSubJobs && onAddSubJob ? () => openAddSubJob(job) : undefined}
                         onCollapse={() => toggleParent(job.id)}
                       />

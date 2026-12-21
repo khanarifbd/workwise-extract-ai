@@ -161,7 +161,8 @@ export const useTeamAuth = () => {
       notes?: string; 
       photos?: string[]; 
       videos?: string[]; 
-      documents?: { name: string; url: string; type: string }[];
+      documents?: { name: string; url: string; type: string; certificate?: boolean }[];
+      photoStages?: Record<string, 'before' | 'after'>;
       workItemUpdates?: Record<string, { isConfirmed?: boolean; hasModification?: boolean; variation?: string }>;
       isOngoing?: boolean;
       ongoingReason?: string;

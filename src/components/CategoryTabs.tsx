@@ -32,6 +32,9 @@ interface CategoryTabsProps {
   onDeleteCategory: (id: string) => Promise<void>;
 }
 
+// Categories whose title is drawn large and bold
+const MAIN_CATEGORY_SLUGS = ['dm-jobs', 'a--a', 'a-a', 'fans', 'doors'];
+
 const PRESET_COLORS = [
   '#F97316', '#3B82F6', '#10B981', '#8B5CF6', '#EC4899',
   '#F59E0B', '#EF4444', '#06B6D4', '#84CC16', '#6366F1'
@@ -108,7 +111,7 @@ export const CategoryTabs = ({
             <button
               className={cn(
                 "flex items-center gap-2 rounded-lg font-medium transition-all whitespace-nowrap",
-                ['dm-jobs', 'a--a', 'a-a', 'fans'].includes(cat.slug)
+                MAIN_CATEGORY_SLUGS.includes(cat.slug)
                   ? "px-5 py-2.5 text-base font-semibold"
                   : "px-4 py-2 text-sm",
                 activeCategory === cat.id
@@ -121,7 +124,7 @@ export const CategoryTabs = ({
               <span
                 className={cn(
                   "rounded-full flex-shrink-0",
-                  ['dm-jobs', 'a--a', 'a-a', 'fans'].includes(cat.slug) ? "w-3 h-3" : "w-2.5 h-2.5"
+                  MAIN_CATEGORY_SLUGS.includes(cat.slug) ? "w-3 h-3" : "w-2.5 h-2.5"
                 )}
                 style={{ backgroundColor: cat.color }}
               />

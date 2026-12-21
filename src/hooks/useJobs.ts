@@ -10,6 +10,7 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
+import { summariseTeamChanges, teamAlertText, type TeamChange } from '@/lib/teamAlerts';
 
 const hydrateCachedJob = (job: Job): Job => ({
   ...job,
@@ -463,7 +464,8 @@ export const useJobs = (categoryId?: string, options?: { enabled?: boolean }) =>
   };
 
 
-  const editJob = async (id: string, updates: Partial<Job>) => {
+  const editJob = async (id: string, updates: Partial<Job>, options?: { skipTeamAlerts?: boolean }) => {
+    const alertTeams = !options?.skipTeamAlerts;
     try {
       const currentJob = jobs.find(j => j.id === id);
       if (!currentJob) {
@@ -564,22 +566,22 @@ export const useJobs = (categoryId?: string, options?: { enabled?: boolean }) =>
         setJobs(prev => prev.map(j => j.id === id ? updated : j));
       
         // Send push notification if primary team was just assigned
-        if (isNewTeam1Assignment && newTeam) {
+        if (alertTeams && isNewTeam1Assignment && newTeam) {
           sendTeamNotification(newTeam, updated, 'assigned');
         }
         
         // Send push notification if secondary team was just assigned
-        if (isNewTeam2Assignment && newTeam2) {
+        if (alertTeams && isNewTeam2Assignment && newTeam2) {
           sendTeamNotification(newTeam2, updated, 'assigned');
         }
         
         // Send push notification if primary team was unassigned
-        if (isTeam1Unassigned && previousTeam) {
+        if (alertTeams && isTeam1Unassigned && previousTeam) {
           sendTeamNotification(previousTeam, { ...updated, team: previousTeam }, 'unassigned');
         }
         
         // Send push notification if secondary team was unassigned
-        if (isTeam2Unassigned && previousTeam2) {
+        if (alertTeams && isTeam2Unassigned && previousTeam2) {
           sendTeamNotification(previousTeam2, { ...updated, team: previousTeam2 }, 'unassigned');
         }
         
@@ -611,78 +613,69 @@ export const useJobs = (categoryId?: string, options?: { enabled?: boolean }) =>
     }
   };
 
-  const sendTeamNotification = async (teamName: string, job: Job, type: 'assigned' | 'unassigned' | 'status_changed' = 'assigned', newStatus?: string) => {
+  /** Push one alert to every phone of a team (native app and installed web app). */
+  const pushToTeam = async (teamName: string, title: string, body: string, data: Record<string, unknown>) => {
     try {
-      console.log(`Sending push notification to team: ${teamName} for job: ${job.jobNumber} (${type})`);
-      
-      // Get team_id from team_access_codes
-      const { data: teamData } = await supabase
+      // A team can hold more than one active phone code; alert the phones of each.
+      // A team without a code has no phones to alert.
+      const { data: codes } = await supabase
         .from('team_access_codes')
         .select('team_id')
         .eq('team_name', teamName)
-        .eq('is_active', true)
-        .single();
+        .eq('is_active', true);
+      const teamIds = [...new Set((codes || []).map(c => c.team_id).filter(Boolean))];
 
-      if (!teamData?.team_id) {
+      if (teamIds.length === 0) {
         console.log('No active team found for:', teamName);
         return;
       }
 
-      // Get auth headers for the edge function call
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) {
         console.log('No auth session for push notification');
         return;
       }
 
-      let title: string;
-      let body: string;
-      
-      if (type === 'assigned') {
-        title = 'New Job Assigned';
-        body = `Job #${job.jobNumber} - ${job.name} has been assigned to your team`;
-      } else if (type === 'unassigned') {
-        title = 'Job Unassigned';
-        body = `Job #${job.jobNumber} - ${job.name} has been removed from your team`;
-      } else {
-        // status_changed
-        const statusLabel = newStatus?.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) || 'Updated';
-        title = `Job Status: ${statusLabel}`;
-        body = `Job #${job.jobNumber} - ${job.name} status changed to ${statusLabel}`;
+      for (const teamId of teamIds) {
+        const request = {
+          body: { teamId, title, body, data },
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        };
+        // Native push (Android/iOS) via FCM, then web push (PWA) if any subscriptions exist
+        const fcmRes = await supabase.functions.invoke('send-fcm-notification', request);
+        console.log('FCM send result:', fcmRes);
+        const webRes = await supabase.functions.invoke('send-push-notification', request);
+        console.log('Web push send result:', webRes);
       }
-
-      // Send native push (Android/iOS) via FCM
-      const fcmRes = await supabase.functions.invoke('send-fcm-notification', {
-        body: {
-          teamId: teamData.team_id,
-          title,
-          body,
-          data: { jobId: job.id, jobNumber: job.jobNumber, type },
-        },
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-        },
-      });
-      console.log('FCM send result:', fcmRes);
-
-      // Send web push (PWA) as well (if any subscriptions exist)
-      const webRes = await supabase.functions.invoke('send-push-notification', {
-        body: {
-          teamId: teamData.team_id,
-          title,
-          body,
-          data: { jobId: job.id, jobNumber: job.jobNumber, type },
-        },
-        headers: {
-          Authorization: `Bearer ${session.access_token}`,
-        },
-      });
-      console.log('Web push send result:', webRes);
-
-      console.log(`Notifications queued for team: ${teamName} (${type})`);
     } catch (error) {
       console.error('Error sending push notification:', error);
       // Don't throw - notification failure shouldn't block job update
+    }
+  };
+
+  const sendTeamNotification = async (teamName: string, job: Job, type: 'assigned' | 'unassigned' | 'status_changed' = 'assigned', newStatus?: string) => {
+    let title: string;
+    let body: string;
+    if (type === 'status_changed') {
+      const statusLabel = newStatus?.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) || 'Updated';
+      title = `Job Status: ${statusLabel}`;
+      body = `Job #${job.jobNumber} - ${job.name} status changed to ${statusLabel}`;
+    } else {
+      ({ title, body } = teamAlertText({ teamName, type, jobs: [job] }));
+    }
+    await pushToTeam(teamName, title, body, { jobId: job.id, jobNumber: job.jobNumber, type });
+  };
+
+  /**
+   * After a team change made to several jobs with `skipTeamAlerts`: one alert
+   * per team saying how many jobs it gained or lost.
+   */
+  const notifyTeamChanges = async (changes: TeamChange[], subJobWord?: string) => {
+    for (const alert of summariseTeamChanges(changes)) {
+      const { title, body } = teamAlertText(alert, subJobWord);
+      await pushToTeam(alert.teamName, title, body, {
+        jobId: alert.jobs[0].id, jobNumber: alert.jobs[0].jobNumber, type: alert.type, count: alert.jobs.length,
+      });
     }
   };
 
@@ -768,6 +761,7 @@ export const useJobs = (categoryId?: string, options?: { enabled?: boolean }) =>
     isLoading,
     addJob,
     editJob,
+    notifyTeamChanges,
     removeJob,
     toggleComplete,
     refreshJobs,

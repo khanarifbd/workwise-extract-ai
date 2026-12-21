@@ -125,7 +125,7 @@ export const Header = ({ onExport, jobCount, onJobClick, onRefresh, overdueCount
   return (
     <header className="sticky top-0 z-40 bg-background/90 backdrop-blur-xl border-b border-border">
       <div className="container mx-auto px-4 py-2.5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           {/* ─── Logo ─── */}
           <div className="flex items-center gap-2.5">
             <img src={logo} alt="Allsaints Logo" className="w-8 h-8 object-contain" />
@@ -165,8 +165,8 @@ export const Header = ({ onExport, jobCount, onJobClick, onRefresh, overdueCount
             <ExternalLink className="w-3 h-3 opacity-80" />
           </a>
 
-          {/* ─── Right: Compact action row ─── */}
-          <div className="flex items-center gap-1">
+          {/* ─── Right: Compact action row (scrolls sideways when the screen is narrower than it) ─── */}
+          <div className="flex items-center gap-1 min-w-0 max-w-full overflow-x-auto scrollbar-hide">
             {/* Admin Notes: 3 compact pills */}
             {onShowAdminNotes && (
               <div className="flex items-center gap-0.5 mr-1">

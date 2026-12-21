@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { buildTeamAttachments, mergeAttachments, stagesUsed, STAGE_FOLDER_NAMES, type PhotoStage, type TeamAttachment } from "./attachments.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -15,6 +16,7 @@ interface DocumentUpload {
   name: string;
   url: string;
   type: string;
+  certificate?: boolean; // filed under Certificates instead of Documents
 }
 
 interface UpdateJobRequest {
@@ -29,6 +31,7 @@ interface UpdateJobRequest {
     photos?: string[];
     videos?: string[];
     documents?: DocumentUpload[];
+    photoStages?: Record<string, PhotoStage>; // photo URL -> before / after
     workItemUpdates?: Record<string, WorkItemUpdate>;
     isCompletion?: boolean; // Flag to indicate this is a job completion/sign-off
     isOngoing?: boolean; // Flag to mark job as ongoing/unfinished
@@ -36,31 +39,6 @@ interface UpdateJobRequest {
   };
 }
 
-interface Attachment {
-  id: string;
-  name: string;
-  type: 'image' | 'video' | 'document';
-  url: string;
-  path?: string;
-  uploadedAt: string;
-  uploadedBy?: string;
-  category?: string; // 'team-photo', 'team-video', 'team-document'
-}
-
-function extractJobAttachmentPath(url?: string | null): string | undefined {
-  if (!url) return undefined;
-  if (!url.startsWith('http') && !url.startsWith('data:') && !url.startsWith('blob:')) {
-    return url.replace(/^job-attachments\//, '');
-  }
-
-  const match = url.match(/\/job-attachments\/(.+?)(?:\?|$)/);
-  if (!match?.[1]) return undefined;
-  try {
-    return decodeURIComponent(match[1]);
-  } catch {
-    return match[1];
-  }
-}
 
 // Rate limiting configuration
 interface RateLimitEntry {
@@ -384,93 +362,47 @@ Deno.serve(async (req) => {
     }
 
     // Handle attachments - merge photos, videos, documents into the attachments array
-    const existingAttachments = (job.attachments as Attachment[]) || [];
-    const newAttachments: Attachment[] = [];
-    
-    // Process photos
-    if (updates.photos && updates.photos.length > 0) {
-      console.log(`Processing ${updates.photos.length} photos for job ${jobId}`);
-      updates.photos.forEach((photoUrl, index) => {
-        // Skip base64 images (they should have been uploaded to storage first)
-        if (photoUrl.startsWith('data:')) {
-          console.log(`Skipping base64 photo ${index + 1}`);
-          return;
-        }
-        
-        const photoId = `photo-${canonicalTeamName}-${Date.now()}-${index}`;
-        const path = extractJobAttachmentPath(photoUrl);
-        newAttachments.push({
-          id: photoId,
-          name: `Team Photo ${index + 1}`,
-          type: 'image',
-          url: photoUrl,
-          ...(path ? { path } : {}),
-          uploadedAt: timestamp,
-          uploadedBy: canonicalTeamName,
-          category: 'team-photo',
-        });
-      });
-    }
+    const existingAttachments = (job.attachments as TeamAttachment[]) || [];
 
-    // Process videos
-    if (updates.videos && updates.videos.length > 0) {
-      console.log(`Processing ${updates.videos.length} videos for job ${jobId}`);
-      updates.videos.forEach((videoUrl, index) => {
-        // Skip base64 videos
-        if (videoUrl.startsWith('data:')) {
-          console.log(`Skipping base64 video ${index + 1}`);
-          return;
-        }
-        
-        const videoId = `video-${canonicalTeamName}-${Date.now()}-${index}`;
-        const path = extractJobAttachmentPath(videoUrl);
-        newAttachments.push({
-          id: videoId,
-          name: `Team Video ${index + 1}`,
-          type: 'video',
-          url: videoUrl,
-          ...(path ? { path } : {}),
-          uploadedAt: timestamp,
-          uploadedBy: canonicalTeamName,
-          category: 'team-video',
-        });
-      });
-    }
-
-    // Process documents
-    if (updates.documents && updates.documents.length > 0) {
-      console.log(`Processing ${updates.documents.length} documents for job ${jobId}`);
-      updates.documents.forEach((doc, index) => {
-        // Skip base64 documents
-        if (doc.url.startsWith('data:')) {
-          console.log(`Skipping base64 document ${index + 1}`);
-          return;
-        }
-        
-        const docId = `doc-${canonicalTeamName}-${Date.now()}-${index}`;
-        const path = extractJobAttachmentPath(doc.url);
-        newAttachments.push({
-          id: docId,
-          name: doc.name,
-          type: 'document',
-          url: doc.url,
-          ...(path ? { path } : {}),
-          uploadedAt: timestamp,
-          uploadedBy: canonicalTeamName,
-          category: 'team-document',
-        });
-      });
-    }
-
-    // Merge new attachments with existing ones (avoid duplicates by URL)
-    if (newAttachments.length > 0) {
-      const existingUrls = new Set(existingAttachments.map(a => a.url));
-      const uniqueNewAttachments = newAttachments.filter(a => !existingUrls.has(a.url));
-      
-      if (uniqueNewAttachments.length > 0) {
-        jobUpdates.attachments = [...existingAttachments, ...uniqueNewAttachments];
-        console.log(`Added ${uniqueNewAttachments.length} new attachments to job ${jobId}`);
+    // Before / After photos: find (or create) the job's two photo folders
+    const folderIds: Partial<Record<PhotoStage, string>> = {};
+    const neededStages = stagesUsed(updates);
+    if (neededStages.length > 0) {
+      const { data: folders } = await supabase
+        .from("photo_folders")
+        .select("id, name")
+        .eq("job_id", jobId);
+      const existingFolders = folders || [];
+      // A job with no folders yet gets both, exactly as the office screen creates them
+      if (existingFolders.length === 0) {
+        const { data: created, error: folderError } = await supabase
+          .from("photo_folders")
+          .insert((["before", "after"] as PhotoStage[]).map((stage, idx) => ({
+            job_id: jobId, name: STAGE_FOLDER_NAMES[stage], sort_order: idx, created_by: canonicalTeamName,
+          })))
+          .select("id, name");
+        if (folderError) console.error("Could not create photo folders:", folderError.message);
+        existingFolders.push(...(created || []));
       }
+      for (const stage of neededStages) {
+        let folder = existingFolders.find((f: { name: string }) => f.name.trim().toLowerCase() === STAGE_FOLDER_NAMES[stage].toLowerCase());
+        if (!folder) {
+          const { data: one } = await supabase
+            .from("photo_folders")
+            .insert({ job_id: jobId, name: STAGE_FOLDER_NAMES[stage], sort_order: existingFolders.length, created_by: canonicalTeamName })
+            .select("id, name")
+            .maybeSingle();
+          if (one) { existingFolders.push(one); folder = one; }
+        }
+        if (folder) folderIds[stage] = folder.id;
+      }
+    }
+
+    const newAttachments = buildTeamAttachments(updates, { teamName: canonicalTeamName, timestamp, folderIds });
+    const mergedAttachments = mergeAttachments(existingAttachments, newAttachments);
+    if (mergedAttachments) {
+      jobUpdates.attachments = mergedAttachments;
+      console.log(`Added ${mergedAttachments.length - existingAttachments.length} new attachments to job ${jobId}`);
     }
 
     // Calculate sign-off stats
