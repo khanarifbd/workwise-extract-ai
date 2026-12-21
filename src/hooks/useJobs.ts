@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, createElement } from 'react';
+import { getActiveContract, isInActiveContract } from '@/lib/contract';
 import { Job, FanInfo, RoofingInfo, FlooringInfo, InsulationInfo, FireDoorInfo } from '@/types/job';
 import {
   fetchJobs, createJob, updateJob, deleteJob, restoreJob, invalidateJobsCache,
@@ -63,6 +64,8 @@ export const useJobs = (categoryId?: string, options?: { enabled?: boolean }) =>
     jobsLengthRef.current = jobs.length;
   }, [jobs.length]);
 
+  const activeCategoryRef = useRef<string | undefined>(categoryId);
+
   const loadJobs = useCallback(async (force = false, background = false) => {
     if (!enabled) {
       setIsLoading(false);
@@ -91,7 +94,11 @@ export const useJobs = (categoryId?: string, options?: { enabled?: boolean }) =>
         try { sessionStorage.removeItem(cacheKey); } catch {}
       }
 
+      const requestedFor = categoryId;
+      activeCategoryRef.current = categoryId;
       const data = await fetchJobs(categoryId, { force });
+      // The stream changed while this was loading: drop the stale result.
+      if (activeCategoryRef.current !== requestedFor) return;
       
       // Only update state if no pending optimistic updates
       // This prevents overwriting optimistic updates with stale server data
@@ -162,6 +169,10 @@ export const useJobs = (categoryId?: string, options?: { enabled?: boolean }) =>
     // Do not force-clear the warm session/in-memory cache on mount. Forcing a
     // full jobs reload immediately after sign-in was causing avoidable timeout
     // toasts when the Command app opened alongside the main Genie data layer.
+    // A change of stream must always load: never let the in-flight / debounce
+    // guards from the previous stream swallow it.
+    loadingRef.current = false;
+    lastFetchRef.current = 0;
     loadJobs(false);
 
     // Set up realtime subscription with debounced reload
@@ -177,6 +188,13 @@ export const useJobs = (categoryId?: string, options?: { enabled?: boolean }) =>
         (payload) => {
           const newRecord = payload.new as Record<string, unknown> | null;
           const oldRecord = payload.old as Record<string, unknown> | null;
+
+          // Never let a job from the other contract into this list.
+          if (newRecord && Object.keys(newRecord).length > 0 && !isInActiveContract(newRecord as any)) {
+            const otherId = newRecord.id as string | undefined;
+            if (otherId) setJobs(prev => prev.some(j => j.id === otherId) ? prev.filter(j => j.id !== otherId) : prev);
+            return;
+          }
 
           const newCategoryId = (newRecord?.category_id as string | null | undefined) ?? null;
           const oldCategoryId = (oldRecord?.category_id as string | null | undefined) ?? null;
@@ -409,7 +427,7 @@ export const useJobs = (categoryId?: string, options?: { enabled?: boolean }) =>
         if (updates.insulationInfo && updates.insulationInfo[0]?.type !== '__SCANNED_NO_INSULATION__') slugsNeeded.push('insulation');
         if (updates.fireDoorInfo && updates.fireDoorInfo[0]?.type !== '__NO_FIRE_DOORS__') slugsNeeded.push('firedoor');
         if (slugsNeeded.length > 0) {
-          const { data: cats } = await supabase.from('categories').select('id, slug').in('slug', slugsNeeded);
+          const { data: cats } = await supabase.from('categories').select('id, slug').eq('contract', getActiveContract()).in('slug', slugsNeeded);
           const bySlug = new Map((cats || []).map((c: any) => [c.slug, c.id as string]));
           const parentJob: Job = { ...newJob, ...saved } as Job;
           const linkOps: Promise<unknown>[] = [];

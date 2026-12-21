@@ -1,4 +1,6 @@
 import { CommandTabs } from "@/components/command/CommandTabs";
+import { getContractInfo } from '@/lib/contract';
+import { ContractSwitch } from '@/components/ContractSwitch';
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -220,7 +222,8 @@ const DMJobTracker = () => {
               </Button>
               <div>
                 <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Genie</p>
-                <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight">DM Job Tracker</h1>
+                <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight">DM Job Tracker <span className="font-semibold opacity-70">· {getContractInfo().title}</span></h1>
+                <ContractSwitch className="mt-1.5" />
                 <p className="text-sm text-muted-foreground">{today}</p>
               </div>
             </div>

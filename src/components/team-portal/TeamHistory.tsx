@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { TEAM_PORTAL_CONTRACT } from '@/lib/contract';
 import { Job } from '@/types/job';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -109,7 +110,8 @@ export const TeamHistory = ({ jobs, teamName, onSelectJob, embedded = false }: T
       const [signOffResult, completedJobsResult] = await Promise.all([
         supabase
           .from('team_sign_offs')
-          .select('job_id, signed_off_at, progress_notes')
+          .select('job_id, signed_off_at, progress_notes, jobs!inner(contract)')
+          .eq('jobs.contract', TEAM_PORTAL_CONTRACT)
           .eq('team_name', teamName)
           .order('signed_off_at', { ascending: false })
           .limit(5000),
@@ -117,6 +119,7 @@ export const TeamHistory = ({ jobs, teamName, onSelectJob, embedded = false }: T
           .from('jobs')
           .select('id, job_number, name, address, phone_number, description, summary_of_works, completion_date, updated_at')
           .or(`and(team.eq."${safeTeamName}",status.eq.complete),and(team.eq."${safeTeamName}",is_completed.eq.true),and(team2.eq."${safeTeamName}",status.eq.complete),and(team2.eq."${safeTeamName}",is_completed.eq.true)`)
+          .eq('contract', TEAM_PORTAL_CONTRACT)
           .order('updated_at', { ascending: false })
           .limit(5000),
       ]);
@@ -151,6 +154,7 @@ export const TeamHistory = ({ jobs, teamName, onSelectJob, embedded = false }: T
           const { data: jobRows, error: jobErr } = await supabase
             .from('jobs')
             .select('id, job_number, name, address, phone_number, description, summary_of_works')
+            .eq('contract', TEAM_PORTAL_CONTRACT)
             .in('id', chunk);
           if (jobErr) {
             console.warn('Failed to fetch missing job details:', jobErr.message);

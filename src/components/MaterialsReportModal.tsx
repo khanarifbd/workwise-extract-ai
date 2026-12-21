@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { getActiveContract } from '@/lib/contract';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -85,7 +86,9 @@ export function MaterialsReportModal({ open, onOpenChange }: Props) {
           .from('jobs')
           .select('id,job_number,name,address,category_id,date_issued,booked_date,status,is_completed,team')
           .is('deleted_at', null)
+          .eq('contract', getActiveContract())
           .order('date_issued', { ascending: false })
+          .order('id', { ascending: false })
           .range(from, from + PAGE - 1);
         if (error) {
           toast({ title: 'Failed to load jobs', description: error.message, variant: 'destructive' });

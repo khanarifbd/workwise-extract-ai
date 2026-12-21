@@ -140,6 +140,7 @@ export interface Job {
   blockerNotes: string; // Blocker notes
   blockerSetAt: Date | null; // When blocker was tagged
   blockerChaseDate: Date | null; // Chase follow-up date
+  contract?: string | null; // client contract the job belongs to (nph / basildon)
   categoryId?: string | null; // Genie category (DM Jobs, A & A, Fans, etc.)
 }
 

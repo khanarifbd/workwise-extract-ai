@@ -3,6 +3,7 @@ import { Bell, CheckCircle2, Image, Video, FileText, Wrench, Check } from 'lucid
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { getActiveContract } from '@/lib/contract';
 import { supabase } from '@/integrations/supabase/client';
 import { formatDistanceToNow } from 'date-fns';
 
@@ -79,7 +80,9 @@ export const SignOffNotificationBell = ({ onJobClick }: SignOffNotificationBellP
     try {
       const { data, error } = await supabase
         .from('team_sign_off_notifications')
-        .select('*')
+        // only sign-offs for jobs in the contract on screen
+        .select('*, jobs!inner(contract)')
+        .eq('jobs.contract', getActiveContract())
         .order('created_at', { ascending: false })
         .limit(20);
 

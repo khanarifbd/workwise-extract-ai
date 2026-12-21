@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { getActiveContract } from '@/lib/contract';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { CheckCircle2, Image, Video, FileText, Wrench, User, ChevronDown, Maximize2, X } from 'lucide-react';
@@ -79,16 +80,20 @@ export const GlobalSignOffHistoryModal = ({
       const { data: jobsData } = await supabase
         .from('jobs')
         .select('id, job_number, name')
+        .eq('contract', getActiveContract())
         .in('id', jobIds);
 
       const jobsMap = new Map(
         (jobsData || []).map(j => [j.id, { job_number: j.job_number, name: j.name }])
       );
 
-      const signOffsWithJobs = signOffData.map(s => ({
-        ...s,
-        job: jobsMap.get(s.job_id),
-      }));
+      // Only sign-offs for jobs in the contract on screen
+      const signOffsWithJobs = signOffData
+        .filter(s => jobsMap.has(s.job_id))
+        .map(s => ({
+          ...s,
+          job: jobsMap.get(s.job_id),
+        }));
 
       setSignOffs(signOffsWithJobs);
     } catch (error) {

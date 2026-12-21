@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { TEAM_PORTAL_CONTRACT } from "../_shared/contract.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -82,6 +83,7 @@ Deno.serve(async (req) => {
         .from("jobs")
         .select(jobSelect)
         .is("deleted_at", null)
+        .eq("contract", TEAM_PORTAL_CONTRACT)
         .or("is_completed.eq.true,status.eq.complete")
         .eq("team", teamName)
         .order("date_issued", { ascending: false })
@@ -90,6 +92,7 @@ Deno.serve(async (req) => {
         .from("jobs")
         .select(jobSelect)
         .is("deleted_at", null)
+        .eq("contract", TEAM_PORTAL_CONTRACT)
         .or("is_completed.eq.true,status.eq.complete")
         .eq("team2", teamName)
         .order("date_issued", { ascending: false })
@@ -127,6 +130,7 @@ Deno.serve(async (req) => {
           .from("jobs")
           .select(jobSelect)
           .is("deleted_at", null)
+          .eq("contract", TEAM_PORTAL_CONTRACT)
           .or("is_completed.eq.true,status.eq.complete")
           .in("id", slice);
         for (const j of extra ?? []) if (!jobsById.has(j.id)) jobsById.set(j.id, j);

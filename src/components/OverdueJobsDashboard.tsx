@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
+import { getActiveContract } from '@/lib/contract';
 import { Job, FireDoorInfo } from '@/types/job';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -47,7 +48,7 @@ export const OverdueJobsDashboard = ({
   useEffect(() => {
     const fetchOverdueJobs = async () => {
       try {
-        const catRes = await supabase.from('categories').select('id').eq('slug', 'dm-jobs').single();
+        const catRes = await supabase.from('categories').select('id').eq('slug', 'dm-jobs').eq('contract', getActiveContract()).maybeSingle();
         if (!catRes.data) return;
 
         const { data: jobsData } = await supabase

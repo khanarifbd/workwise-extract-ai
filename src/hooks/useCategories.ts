@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { getActiveContract } from '@/lib/contract';
 import { Category } from '@/types/category';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
@@ -17,6 +18,7 @@ export const useCategories = () => {
       const { data, error } = await supabase
         .from('categories')
         .select('*')
+        .eq('contract', getActiveContract())
         .order('sort_order', { ascending: true });
 
       if (error) throw error;
@@ -34,6 +36,7 @@ export const useCategories = () => {
         id: cat.id,
         name: cat.name,
         slug: cat.slug,
+        contract: cat.contract,
         color: cat.color || '#3B82F6',
         sortOrder: cat.sort_order,
         createdAt: new Date(cat.created_at)
@@ -90,7 +93,7 @@ export const useCategories = () => {
     
     const { data, error } = await supabase
       .from('categories')
-      .insert({ name, slug, color, sort_order: maxOrder + 1 })
+      .insert({ name, slug, color, sort_order: maxOrder + 1, contract: getActiveContract() })
       .select()
       .single();
 

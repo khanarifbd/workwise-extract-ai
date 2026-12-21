@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
+import { getActiveContract } from '@/lib/contract';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -37,7 +38,8 @@ export const TeamAccountabilityMetrics = ({ onClose }: TeamAccountabilityMetrics
           .from('categories')
           .select('id')
           .eq('slug', 'dm-jobs')
-          .single();
+          .eq('contract', getActiveContract())
+          .maybeSingle();
 
         const dmCategoryId = catData?.id;
 

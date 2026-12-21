@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { TEAM_PORTAL_CONTRACT } from '@/lib/contract';
 import { useSearchParams } from 'react-router-dom';
 import { useTeamAuth } from '@/hooks/useTeamAuth';
 import { useOfflineStorage } from '@/hooks/useOfflineStorage';
@@ -551,6 +552,7 @@ const TeamPortal = () => {
         },
         (payload) => {
           const newJob = payload.new as any;
+          if ((newJob?.contract ?? 'nph') !== TEAM_PORTAL_CONTRACT) return;
           
           // For Ops Manager: must have BOTH a team AND a booked_date
           // For Regular Team: only show if this team is assigned
@@ -587,6 +589,11 @@ const TeamPortal = () => {
         (payload) => {
           const changedJob = payload.new as any;
           const oldJob = payload.old as any;
+          // Jobs from another contract never show on the phones
+          if ((changedJob?.contract ?? 'nph') !== TEAM_PORTAL_CONTRACT) {
+            setJobs(prev => prev.some(j => j.id === changedJob?.id) ? prev.filter(j => j.id !== changedJob.id) : prev);
+            return;
+          }
           
           // For Ops Manager: job must have BOTH a team AND a booked_date to qualify
           const oldHasAnyTeam = (oldJob?.team && String(oldJob.team).trim() !== '') || (oldJob?.team2 && String(oldJob.team2).trim() !== '');

@@ -1,4 +1,6 @@
 import { useMemo } from "react";
+import { getContractInfo } from '@/lib/contract';
+import { ContractSwitch } from '@/components/ContractSwitch';
 import { useNavigate } from "react-router-dom";
 import { format } from "date-fns";
 import { Eye, AlertTriangle, TrendingDown, TrendingUp, FileDown, ArrowRight, GraduationCap } from "lucide-react";
@@ -89,7 +91,8 @@ export default function OwnersDashboard() {
     <div className="min-h-screen bg-background p-6 space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">ALLSAINTS GENIE – OWNERS DASHBOARD</h1>
+          <h1 className="text-2xl font-bold tracking-tight">ALLSAINTS GENIE – OWNERS DASHBOARD <span className="font-semibold opacity-70">· {getContractInfo().title}</span></h1>
+                <ContractSwitch className="mt-1.5" />
           <p className="text-sm text-muted-foreground">{format(today, "EEEE, dd MMMM yyyy")}</p>
         </div>
         <Badge variant="secondary" className="gap-1 text-sm py-1.5 px-3">

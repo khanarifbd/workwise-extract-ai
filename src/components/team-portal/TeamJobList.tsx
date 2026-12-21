@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import { getContractInfo } from '@/lib/contract';
 import { Job, JOB_STATUS_OPTIONS } from '@/types/job';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -506,6 +507,16 @@ export const TeamJobList = ({
             <span className="font-mono text-[11px] font-bold text-muted-foreground">
               #{job.jobNumber}
             </span>
+            {job.contract && (
+              <span
+                className={cn(
+                  "text-[10px] font-bold px-1.5 h-[18px] inline-flex items-center rounded-full",
+                  job.contract === 'basildon' ? "bg-sky-600 text-white" : "bg-muted text-muted-foreground"
+                )}
+              >
+                {getContractInfo(job.contract).name}
+              </span>
+            )}
             <Badge 
               style={{ backgroundColor: getStatusColor(job.status), color: 'white' }}
               className="text-[10px] px-1.5 py-0 h-[18px] rounded-full"

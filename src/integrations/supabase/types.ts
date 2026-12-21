@@ -130,6 +130,7 @@ export type Database = {
       categories: {
         Row: {
           color: string | null
+          contract: string
           created_at: string
           id: string
           name: string
@@ -139,6 +140,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           color?: string | null
+          contract?: string
           created_at?: string
           id?: string
           name: string
@@ -147,6 +149,7 @@ export type Database = {
         }
         Update: {
           color?: string | null
+          contract?: string
           created_at?: string
           id?: string
           name?: string
@@ -687,6 +690,7 @@ export type Database = {
           booking_notes: string | null
           category_id: string | null
           completion_date: string | null
+          contract: string
           costs: Json | null
           created_at: string
           date_issued: string | null
@@ -742,6 +746,7 @@ export type Database = {
           booking_notes?: string | null
           category_id?: string | null
           completion_date?: string | null
+          contract?: string
           costs?: Json | null
           created_at?: string
           date_issued?: string | null
@@ -796,6 +801,7 @@ export type Database = {
           booking_notes?: string | null
           category_id?: string | null
           completion_date?: string | null
+          contract?: string
           costs?: Json | null
           created_at?: string
           date_issued?: string | null

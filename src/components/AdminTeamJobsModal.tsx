@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { getActiveContract } from '@/lib/contract';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -64,6 +65,7 @@ export const AdminTeamJobsModal = ({
         .from('jobs')
         .select('id, job_number, name, address, phone_number, team, team2, booked_date, status, progress, is_completed')
         .or(`team.eq.${selectedTeam},team2.eq.${selectedTeam}`)
+        .eq('contract', getActiveContract())
         .order('created_at', { ascending: false });
 
       if (error) throw error;

@@ -1,6 +1,7 @@
 // Lightweight notification store + realtime subscription for the command center.
 // Uses a module-level subscriber list (no external deps) and persists to localStorage.
 import { useSyncExternalStore, useEffect } from "react";
+import { isInActiveContract } from '@/lib/contract';
 import { supabase } from "@/integrations/supabase/client";
 
 export type CommandNotification = {
@@ -87,6 +88,7 @@ export function useCommandRealtime() {
         (payload) => {
           const n: any = payload.new;
           const o: any = payload.old;
+          if (!isInActiveContract(n)) return;
           const jobNum = n?.job_number || n?.id?.slice(0, 6);
 
           // Completion transition
@@ -124,6 +126,7 @@ export function useCommandRealtime() {
         { event: "INSERT", schema: "public", table: "jobs" },
         (payload) => {
           const n: any = payload.new;
+          if (!isInActiveContract(n)) return;
           pushNotification({
             title: `New job #${n?.job_number || ""}`,
             body: n?.address || undefined,

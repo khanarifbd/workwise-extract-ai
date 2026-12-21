@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Shield, HardHat, ArrowRight, KeyRound, Loader2, Eye } from 'lucide-react';
+import { getActiveContract, storeActiveContract, type ContractId } from '@/lib/contract';
 import allsaintsLogo from '@/assets/allsaints-logo.png';
 import { supabase } from '@/integrations/supabase/client';
 import { callLoginFunction } from '@/lib/loginFunction';
@@ -18,6 +19,13 @@ export default function PortalSelect() {
   const location = useLocation();
   const redirect = new URLSearchParams(location.search).get('redirect');
   const genieRoute = redirect ? `/admin?redirect=${encodeURIComponent(redirect)}` : '/admin';
+  const openGenie = (contract: ContractId) => {
+    const changed = getActiveContract() !== contract;
+    storeActiveContract(contract);
+    navigate(genieRoute);
+    // Start clean so nothing loaded for the other contract stays in memory.
+    if (changed) window.location.reload();
+  };
 
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -68,7 +76,7 @@ export default function PortalSelect() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[hsl(220,25%,8%)] via-[hsl(220,25%,12%)] to-[hsl(220,25%,16%)] flex flex-col items-center justify-center px-5 py-10">
-      <div className="w-full max-w-3xl">
+      <div className="w-full max-w-4xl">
         {/* Branded header */}
         <div className="text-center mb-10">
           <div className="mx-auto mb-5 w-24 h-24 rounded-2xl bg-white/10 backdrop-blur-sm flex items-center justify-center p-3 shadow-2xl border border-white/10">
@@ -80,11 +88,11 @@ export default function PortalSelect() {
         </div>
 
         {/* Portal cards */}
-        <div className="grid sm:grid-cols-2 gap-4">
-          {/* Genie / Admin */}
+        <div className="grid sm:grid-cols-3 gap-4">
+          {/* NPH Genie */}
           <button
             type="button"
-            onClick={() => navigate(genieRoute)}
+            onClick={() => openGenie('nph')}
             className="group relative overflow-hidden rounded-2xl border border-white/10 bg-white/5 backdrop-blur-sm p-6 text-left transition-all hover:bg-white/10 hover:border-white/20 hover:-translate-y-0.5"
           >
             <div className="flex items-center justify-between mb-4">
@@ -93,8 +101,25 @@ export default function PortalSelect() {
               </div>
               <ArrowRight className="h-5 w-5 text-white/40 group-hover:text-white group-hover:translate-x-1 transition-all" />
             </div>
-            <h2 className="text-xl font-semibold text-white mb-1">Genie</h2>
-            <p className="text-sm text-white/60 mb-3">Admin dashboard, scheduling, reports and full job control.</p>
+            <h2 className="text-xl font-semibold text-white mb-1">NPH Genie</h2>
+            <p className="text-sm text-white/60 mb-3">All NPH contract jobs, records and reports.</p>
+            <p className="text-xs text-white/40 uppercase tracking-wider">For office staff & managers</p>
+          </button>
+
+          {/* Basildon Genie */}
+          <button
+            type="button"
+            onClick={() => openGenie('basildon')}
+            className="group relative overflow-hidden rounded-2xl border border-white/10 bg-white/5 backdrop-blur-sm p-6 text-left transition-all hover:bg-white/10 hover:border-white/20 hover:-translate-y-0.5"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <div className="w-12 h-12 rounded-xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center">
+                <Shield className="h-6 w-6 text-sky-300" />
+              </div>
+              <ArrowRight className="h-5 w-5 text-white/40 group-hover:text-white group-hover:translate-x-1 transition-all" />
+            </div>
+            <h2 className="text-xl font-semibold text-white mb-1">Basildon Genie</h2>
+            <p className="text-sm text-white/60 mb-3">Basildon Council contract jobs, scheduling and reports.</p>
             <p className="text-xs text-white/40 uppercase tracking-wider">For office staff & managers</p>
           </button>
 

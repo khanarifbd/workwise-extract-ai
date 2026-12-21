@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { getActiveContract } from '@/lib/contract';
 import { Job, WorkItem, FanInfo, RoofingInfo, InsulationInfo, FlooringInfo, FireDoorInfo } from "@/types/job";
 import { SOR_CODES_DATABASE } from "@/data/sorCodes";
 import { Json } from "@/integrations/supabase/types";
@@ -518,7 +519,7 @@ export const sendWhatsAppNotification = async (
 // timeouts under load — the same query was being issued 5-10x concurrently).
 const _jobsInflight = new Map<string, Promise<Job[]>>();
 const _jobsCache = new Map<string, { at: number; data: Job[] }>();
-const jobsCacheKey = (categoryId?: string) => categoryId || '__all__';
+const jobsCacheKey = (categoryId?: string) => `${getActiveContract()}:${categoryId || '__all__'}`;
 // Coalesce bursts AND serve a recent result for ~15s so rapid remounts /
 // multiple hooks subscribing to the same category don't each issue their
 // own /jobs query (every duplicate request was costing ~1s of DB time).
@@ -535,6 +536,7 @@ const _runFetchJobs = async (categoryId?: string): Promise<Job[]> => {
       .from('jobs')
       .select('*', withCount ? { count: 'exact' } : undefined)
       .is('deleted_at', null)
+      .eq('contract', getActiveContract())
       .order('date_issued', { ascending: false })
       .order('id', { ascending: false })
       .range(from, to);
@@ -636,6 +638,9 @@ export const createJob = async (job: Omit<Job, 'id'>, categoryId?: string): Prom
   if (categoryId) {
     dbJob.category_id = categoryId;
   }
+  // The database takes the contract from the stream; this covers a job saved
+  // without a stream so it still lands in the contract on screen.
+  (dbJob as any).contract = getActiveContract();
   
   const { data, error } = await supabase
     .from('jobs')
@@ -845,6 +850,7 @@ export function mapDatabaseJobToJob(dbJob: any): Job {
     blockerSetAt: dbJob.blocker_set_at ? new Date(dbJob.blocker_set_at) : null,
     blockerChaseDate: dbJob.blocker_chase_date ? new Date(dbJob.blocker_chase_date) : null,
     categoryId: dbJob.category_id || null,
+    contract: (dbJob as any).contract || 'nph',
   };
 }
 

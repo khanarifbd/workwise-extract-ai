@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { TEAM_PORTAL_CONTRACT } from "../_shared/contract.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -171,6 +172,7 @@ Deno.serve(async (req) => {
           .from("jobs")
           .select("*")
           .is("deleted_at", null)
+          .eq("contract", TEAM_PORTAL_CONTRACT)
           .gt("updated_at", sinceDate.toISOString())
           .order("updated_at", { ascending: false })
           .limit(5000);
@@ -190,6 +192,7 @@ Deno.serve(async (req) => {
           .from("jobs")
           .select("*")
           .is("deleted_at", null)
+          .eq("contract", TEAM_PORTAL_CONTRACT)
           .not("booked_date", "is", null)
           .or("team.not.is.null,team2.not.is.null")
           .order("booked_date", { ascending: true })
@@ -211,6 +214,7 @@ Deno.serve(async (req) => {
         .from("jobs")
         .select("*")
         .is("deleted_at", null)
+        .eq("contract", TEAM_PORTAL_CONTRACT)
         .order("updated_at", { ascending: false })
         .limit(5000);
 

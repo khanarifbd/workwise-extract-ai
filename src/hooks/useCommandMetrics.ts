@@ -7,6 +7,7 @@
  * so the two apps can never drift.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getActiveContract } from '@/lib/contract';
 import { format, startOfWeek, endOfWeek } from 'date-fns';
 import { useCategories } from '@/hooks/useCategories';
 import { supabase } from '@/integrations/supabase/client';
@@ -45,6 +46,7 @@ async function fetchCommandJobs(force = false): Promise<Job[]> {
         .from('jobs')
         .select(COMMAND_JOB_SELECT)
         .is('deleted_at', null)
+        .eq('contract', getActiveContract())
         .order('date_issued', { ascending: false })
         .range(offset, offset + batchSize - 1);
 

@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { getContractInfo } from '@/lib/contract';
+import { ContractSwitch } from '@/components/ContractSwitch';
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft, Download, Printer, Share2, TrendingUp, TrendingDown,
@@ -167,7 +169,8 @@ const ReportsAnalytics = () => {
               </Button>
               <div>
                 <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Genie</p>
-                <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight">Reports & Analytics</h1>
+                <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight">Reports & Analytics <span className="font-semibold opacity-70">· {getContractInfo().title}</span></h1>
+                <ContractSwitch className="mt-1.5" />
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">

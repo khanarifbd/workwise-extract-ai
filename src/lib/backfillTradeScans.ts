@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { getActiveContract } from "@/lib/contract";
 import {
   extractFansWithAI,
   extractRoofingWithAI,
@@ -47,6 +48,7 @@ export async function backfillTradeScans(
     .from("jobs")
     .select("id, job_number, description, summary_of_works, work_items, fan_info, roofing_info, flooring_info, insulation_info, fire_door_info")
     .or("fan_info.is.null,roofing_info.is.null,flooring_info.is.null,insulation_info.is.null,fire_door_info.is.null")
+    .eq("contract", getActiveContract())
     .limit(5000);
 
   if (error) throw error;

@@ -1,4 +1,6 @@
 import { CommandTabs } from "@/components/command/CommandTabs";
+import { getContractInfo } from '@/lib/contract';
+import { ContractSwitch } from '@/components/ContractSwitch';
 import { useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -230,7 +232,8 @@ const NavCommandCenter = () => {
         <header className="rounded-3xl border bg-gradient-to-r from-slate-900 to-slate-800 text-slate-50 shadow-md p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <p className="text-[10px] uppercase tracking-[0.22em] text-slate-400 font-semibold">Genie</p>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mt-0.5">Nav's Command Center</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mt-0.5">Nav's Command Center <span className="font-semibold opacity-70">· {getContractInfo().title}</span></h1>
+                <ContractSwitch className="mt-1.5" />
             <p className="text-sm text-slate-300 mt-1">
               {new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
             </p>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getContractInfo } from '@/lib/contract';
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -149,7 +150,7 @@ export const CategoryGuidelinesPanel = ({
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                NPH Guidelines
+                {getContractInfo().name} Guidelines
                 {showMobileOnly && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-primary">
                     <Smartphone className="w-3 h-3" /> MOBILE

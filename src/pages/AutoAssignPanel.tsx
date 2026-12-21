@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { getActiveContract } from "@/lib/contract";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -47,7 +48,8 @@ const DM_CATEGORY_ID = "e1563697-457a-4a67-aa9e-b0785dbc711d";
 const AA_CATEGORY_ID = "a4a08b3b-70b6-4fa9-b54b-c173dcf07a33";
 
 const STREAM_LABEL: Record<Stream, string> = { dm: "DM Jobs", aa: "A & A" };
-const STREAM_CATEGORY: Record<Stream, string> = { dm: DM_CATEGORY_ID, aa: AA_CATEGORY_ID };
+const NPH_STREAM_CATEGORY: Record<Stream, string> = { dm: DM_CATEGORY_ID, aa: AA_CATEGORY_ID };
+const STREAM_SLUGS: Record<Stream, string[]> = { dm: ["dm-jobs"], aa: ["a--a", "a-a"] };
 const TEAMS_LS_KEY = (s: Stream) => `autoAssign.selectedTeams.${s}`;
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -82,6 +84,22 @@ export default function AutoAssignPanel() {
   const { toast } = useToast();
   const days = useMemo(buildDays, []);
   const [stream, setStream] = useState<Stream>("dm");
+  // Stream ids for the contract on screen. NPH's are known; any other
+  // contract's are looked up, and nothing loads until they are.
+  const [STREAM_CATEGORY, setStreamCategory] = useState<Record<Stream, string> | null>(
+    getActiveContract() === "nph" ? NPH_STREAM_CATEGORY : null,
+  );
+  useEffect(() => {
+    if (STREAM_CATEGORY) return;
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase.from("categories").select("id, slug").eq("contract", getActiveContract());
+      if (cancelled) return;
+      const find = (st: Stream) => (data || []).find((c: any) => STREAM_SLUGS[st].includes(c.slug))?.id || "";
+      setStreamCategory({ dm: find("dm"), aa: find("aa") });
+    })();
+    return () => { cancelled = true; };
+  }, [STREAM_CATEGORY]);
   const [targetDate, setTargetDate] = useState<string>(todayISO());
 
   const [allTeams, setAllTeams] = useState<Array<TeamRow & { stream: Stream }>>([]);
@@ -106,11 +124,12 @@ export default function AutoAssignPanel() {
 
   // Load teams & classify by stream (DM vs A+A inferred from past assignments to A&A category)
   useEffect(() => {
+    if (!STREAM_CATEGORY) return;
     (async () => {
       const [{ data: tac }, { data: aaJobs }, { data: skills }, { data: open }] = await Promise.all([
         supabase.from("team_access_codes")
           .select("team_id, team_name, is_ops_manager").eq("is_active", true).order("team_name"),
-        supabase.from("jobs").select("team").eq("category_id", AA_CATEGORY_ID).not("team", "is", null).limit(5000),
+        supabase.from("jobs").select("team").eq("category_id", STREAM_CATEGORY.aa || "00000000-0000-0000-0000-000000000000").not("team", "is", null).limit(5000),
         supabase.from("team_skills" as any).select("team_id"),
         supabase.from("jobs").select("team").eq("is_completed", false),
       ]);
@@ -172,6 +191,7 @@ export default function AutoAssignPanel() {
   // Fetch ALL booked jobs in this stream that fall on ANY of the 7 visible
   // days (LOCAL date). One source of truth — drives both the day-tab counts and the table.
   useEffect(() => {
+    if (!STREAM_CATEGORY) return;
     let cancelled = false;
     (async () => {
       setLoading(true);
@@ -189,7 +209,7 @@ export default function AutoAssignPanel() {
         supabase
           .from("jobs")
           .select("id, job_number, name, address, description, summary_of_works, booked_date, team, team2, category_id, is_completed, status")
-          .eq("category_id", STREAM_CATEGORY[stream])
+          .eq("category_id", STREAM_CATEGORY[stream] || "00000000-0000-0000-0000-000000000000")
           .not("booked_date", "is", null)
           .gte("booked_date", startUTC.toISOString())
           .lte("booked_date", endUTC.toISOString())
@@ -207,11 +227,12 @@ export default function AutoAssignPanel() {
       setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [targetDate, stream, refreshTick, days, toast]);
+  }, [targetDate, stream, refreshTick, days, toast, STREAM_CATEGORY]);
 
   // Realtime: any change to jobs in this stream triggers a refresh so the panel
   // stays perfectly aligned with the database.
   useEffect(() => {
+    if (!STREAM_CATEGORY?.[stream]) return;
     const channel = supabase
       .channel(`auto-assign-jobs-${stream}`)
       .on(
@@ -221,7 +242,7 @@ export default function AutoAssignPanel() {
       )
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [stream]);
+  }, [stream, STREAM_CATEGORY]);
 
   // Refresh when the tab regains focus
   useEffect(() => {

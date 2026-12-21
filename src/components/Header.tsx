@@ -1,4 +1,6 @@
 import { FileDown, Moon, Sun, Settings, History, KeyRound, Users, LogOut, ChevronDown, CalendarDays, CheckCircle2, Briefcase, AlertTriangle, Mic, MessageSquare, StickyNote, MoreHorizontal, Package, Workflow, Sparkles, HardHat, Scan, MonitorPlay, ExternalLink, ShieldCheck } from 'lucide-react';
+import { getContractInfo } from '@/lib/contract';
+import { ContractSwitch } from './ContractSwitch';
 import { backfillTradeScans } from '@/lib/backfillTradeScans';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
@@ -109,6 +111,9 @@ export const Header = ({ onExport, jobCount, onJobClick, onRefresh, overdueCount
 
   const handleLogout = async () => { await signOut(); };
 
+  const contract = getContractInfo();
+  useEffect(() => { document.title = contract.title; }, [contract.title]);
+
   // Admin initials for compact buttons
   const adminColors: Record<string, { dot: string; text: string; hover: string }> = {
     Cecil: { dot: 'bg-amber-500', text: 'text-amber-600 dark:text-amber-400', hover: 'hover:bg-amber-500/10' },
@@ -124,9 +129,10 @@ export const Header = ({ onExport, jobCount, onJobClick, onRefresh, overdueCount
           <div className="flex items-center gap-2.5">
             <img src={logo} alt="Allsaints Logo" className="w-8 h-8 object-contain" />
             <div className="leading-tight">
-              <h1 className="text-sm font-bold text-foreground tracking-tight">JOB GENIE</h1>
+              <h1 className={cn("text-base font-bold tracking-tight", contract.id === 'basildon' ? "text-sky-600 dark:text-sky-400" : "text-foreground")}>{contract.title}</h1>
               <p className="text-[10px] text-muted-foreground">{jobCount} jobs</p>
             </div>
+            <ContractSwitch className="ml-2" />
           </div>
 
           {/* ─── Centre: Alert badges (Overdue) ─── */}
