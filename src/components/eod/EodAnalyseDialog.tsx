@@ -180,7 +180,7 @@ export const EodAnalyseDialog = ({ open, onOpenChange, onStarted }: {
                                 {r.operative_name && r.operative_name !== r.team_name && <span className="ml-2 text-xs text-muted-foreground">{r.team_name}</span>}
                               </span>
                               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                                {counts.jobs} job{counts.jobs === 1 ? '' : 's'} · {format(new Date(r.submitted_at), 'HH:mm')}
+                                {counts.jobs > 0 && `${counts.jobs} job${counts.jobs === 1 ? '' : 's'} · `}{format(new Date(r.submitted_at), 'HH:mm')}
                               </span>
                             </label>
                           </li>

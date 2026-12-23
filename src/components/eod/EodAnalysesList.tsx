@@ -87,7 +87,7 @@ const Report = ({ content }: { content: EodAnalysisContent }) => {
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             <Figure value={stats.reports} label="reports read" />
             <Figure value={stats.days} label="days covered" />
-            <Figure value={stats.jobs} label="jobs reported" />
+            <Figure value={stats.jobs} label="jobs detailed" />
             <Figure value={stats.finished} label="finished" />
             <Figure value={stats.notFinished} label="not finished" />
           </div>
