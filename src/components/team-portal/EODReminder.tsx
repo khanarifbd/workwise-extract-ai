@@ -353,7 +353,9 @@ export const EODReminder = ({
                   A job that is not on this list
                 </button>
                 {pickList.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-muted-foreground">No job matches that search.</p>
+                  <p className="py-8 text-center text-sm text-muted-foreground">
+                    {jobs.length === 0 ? 'You have no jobs assigned. Tap the button above to write about any job.' : 'No job matches that search.'}
+                  </p>
                 ) : (
                   <ul className="overflow-hidden rounded-xl border border-border bg-background">
                     {pickList.map(({ job, added }) => (
@@ -406,8 +408,22 @@ export const EODReminder = ({
                     </div>
                   </FormSection>
 
-                  <FormSection step={2} title="Jobs today" hint={draft.jobNotes.length > 0 ? `${draft.jobNotes.length} added` : undefined}>
+                  <FormSection step={2} title="Report on the day">
+                    <p className="mb-2 text-xs text-muted-foreground">Tell the office how the day went. Send this every day, with or without jobs.</p>
+                    <Textarea
+                      id="eod-day"
+                      value={draft.generalNotes}
+                      onChange={(e) => set({ generalNotes: e.target.value })}
+                      placeholder="Where you were, what got done, access, materials, delays, anything the office should know…"
+                      aria-label="Report on the day"
+                      maxLength={8000}
+                      className="min-h-[140px] text-base"
+                    />
+                  </FormSection>
+
+                  <FormSection step={3} title="Job details" hint={draft.jobNotes.length > 0 ? `${draft.jobNotes.length} added` : 'optional'}>
                     <div className="space-y-4">
+                      <p className="text-xs text-muted-foreground">Only if you want to give detail on a particular job. Leave empty on a day with no jobs.</p>
                       {draft.jobNotes.map((j, index) => (
                         <article key={j.key} aria-label={`Job ${index + 1}`} className="overflow-hidden rounded-xl border-2 border-primary/50 bg-background shadow-sm">
                           <div className="flex items-center gap-2 border-b-2 border-primary/50 bg-primary/10 py-2 pl-2.5 pr-1">
@@ -498,17 +514,6 @@ export const EODReminder = ({
                         {draft.jobNotes.length === 0 ? 'Add a job' : 'Add another job'}
                       </button>
                     </div>
-                  </FormSection>
-
-                  <FormSection step={3} title="General notes about the day">
-                    <Textarea
-                      value={draft.generalNotes}
-                      onChange={(e) => set({ generalNotes: e.target.value })}
-                      placeholder="Anything the office should know: access, materials, delays, tenants…"
-                      aria-label="General notes about the day"
-                      maxLength={8000}
-                      className="min-h-[96px] text-base"
-                    />
                   </FormSection>
 
                   <FormSection step={4} title="Ideas on increasing productivity" hint="optional">

@@ -98,8 +98,9 @@ function reportText(r: DigestReport): string {
   const lines = [
     `## ${r.report_date} (${weekday(r.report_date)}) | Team: ${r.team_name} | Operative: ${r.operative_name || r.team_name} | Sent ${asTime(minutesOfDay(r.submitted_at))} GMT`,
   ];
+  if (has(r.general_notes)) lines.push(`Report on the day: ${clip(r.general_notes)}`);
   const jobs = r.job_notes || [];
-  if (jobs.length === 0) lines.push('No jobs listed.');
+  if (jobs.length === 0) lines.push('No individual jobs detailed.');
   jobs.forEach((j, i) => {
     const title = [j.jobNumber ? `#${j.jobNumber}` : '', j.label, j.address].filter(has).join(' · ') || 'Job';
     const status = j.status === 'finished' ? 'Finished' : j.status === 'not_finished' ? 'Not finished' : 'Not stated';
@@ -109,7 +110,6 @@ function reportText(r: DigestReport): string {
     if (has(j.nextStep)) lines.push(`  Next step: ${clip(j.nextStep)}`);
     if (has(j.outstandingWorks)) lines.push(`  Outstanding works: ${clip(j.outstandingWorks)}`);
   });
-  if (has(r.general_notes)) lines.push(`General notes: ${clip(r.general_notes)}`);
   if (has(r.productivity_ideas)) lines.push(`Operative's productivity idea: ${clip(r.productivity_ideas)}`);
   return lines.join('\n');
 }

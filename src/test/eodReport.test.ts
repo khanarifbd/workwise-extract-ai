@@ -21,7 +21,7 @@ describe('End of Day report rules', () => {
   });
   it('needs a name, something written and a sign-off before it can be sent', () => {
     expect(eodProblems(emptyEodDraft())).toEqual([
-      'Add your name.', 'Add at least one job or a note about the day.', 'Sign off the report.',
+      'Add your name.', 'Write your report on the day.', 'Sign off the report.',
     ]);
   });
 

@@ -1,5 +1,5 @@
 // Daily EOD reminder trigger - invoked by pg_cron at 18:00 GMT
-// Finds all active DM teams that have jobs assigned (today or overdue) and:
+// Finds all active DM teams, whether or not they have jobs, and:
 // 1. Inserts an "eod_reminder" message into team_messages
 // 2. Sends FCM push notification with type=eod_reminder so the mobile app
 //    triggers the loud banner + alarm
@@ -67,7 +67,7 @@ serve(async (req) => {
         sender_name: "Genie - EOD",
         message_type: "eod_reminder",
         message_text:
-          "🔔 END OF DAY REPORT REQUIRED — Please submit today's EOD: jobs visited, completed, and reasons any are still open.",
+          "🔔 END OF DAY REPORT REQUIRED — Please send today's EOD: a short report on how your day went.",
       });
 
       // Push notification (FCM)
@@ -79,7 +79,7 @@ serve(async (req) => {
               teamId: team.team_id,
               title: "📋 EOD REPORT REQUIRED",
               body:
-                "Please submit your End-of-Day report — jobs visited, completed and reasons open jobs are still open.",
+                "Please send your End of Day report on how your day went.",
               data: {
                 type: "eod_reminder",
                 deepLink: "/team?eod=1",

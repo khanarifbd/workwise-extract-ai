@@ -1,5 +1,6 @@
 // The End of Day (EOD) report a team sends from the phone, and how the office
-// lists it. The rules for what a report must hold live here so the phone form,
+// lists it. It is a report on the day as a whole, sent every day whether or not
+// the team had jobs; detail on particular jobs is an optional extra. The rules for what a report must hold live here so the phone form,
 // the office screen and the tests agree.
 
 export type EodJobStatus = 'finished' | 'not_finished';
@@ -68,7 +69,7 @@ export function eodProblems(draft: EodDraft): string[] {
     if (!has(j.label) && !has(j.jobNumber)) problems.push('Say which job one of your notes is about.');
     else if (!hasJobText(j) && !j.status) problems.push(`Add a note for ${eodJobTitle(j)}, or remove it.`);
   }
-  if (jobs.length === 0 && !has(draft.generalNotes)) problems.push('Add at least one job or a note about the day.');
+  if (jobs.length === 0 && !has(draft.generalNotes)) problems.push('Write your report on the day.');
   if (!has(draft.signedOffBy)) problems.push('Sign off the report.');
   return [...new Set(problems)];
 }

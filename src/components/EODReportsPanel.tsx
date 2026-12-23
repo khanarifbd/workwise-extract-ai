@@ -73,8 +73,14 @@ const ReportRow = ({ report, open, onToggle, onRead }: {
 
       {open && (
         <div className="space-y-4 px-4 pb-4 pt-1 pl-[3.25rem] sm:pl-[4.25rem]">
+          {report.general_notes && (
+            <Section icon={StickyNote} title="Report on the day">
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">{report.general_notes}</p>
+            </Section>
+          )}
+
           {jobs.length > 0 && (
-            <Section icon={ClipboardList} title={`Jobs (${jobs.length})`}>
+            <Section icon={ClipboardList} title={`Job details (${jobs.length})`}>
               <ol className="space-y-3">
                 {jobs.map((j, i) => (
                   <li
@@ -110,12 +116,6 @@ const ReportRow = ({ report, open, onToggle, onRead }: {
                   </li>
                 ))}
               </ol>
-            </Section>
-          )}
-
-          {report.general_notes && (
-            <Section icon={StickyNote} title="General notes about the day">
-              <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">{report.general_notes}</p>
             </Section>
           )}
 
