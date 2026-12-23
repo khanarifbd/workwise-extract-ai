@@ -20,3 +20,7 @@
 - [x] Assignment and bulk-assign alerts shown inside the team phone app (Alerts & messages) instead of email
 - [x] Notes tab for Anj (OPS Director) beside Helen
 - [x] End of Day report redesigned: EOD button and fill-in form on the phones, catalogue by date in the Genie (needs publishing)
+
+- [x] Team phone photo uploads: pictures showed as broken straight after uploading and disappeared after saving until the next refresh; camera pictures with no file type were refused. Fixed and tested phone-to-Genie (needs publishing)
+- [x] Team portal check: remove buttons on new photos/files now visible on touch screens, saves no longer capped at 50 an hour per team, Excel files accepted (needs publishing)
+- [x] Variations: operatives add extra work from the phone as its own job (-V01) with photos, certificates, notes and sign-off; shown under the main job in the Genie (needs publishing)
