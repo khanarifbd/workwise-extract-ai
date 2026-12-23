@@ -8,6 +8,7 @@ import { BookedDateCell } from './BookedDateCell';
 import { HighlightText } from './HighlightText';
 import { certificatesOf, withoutCertificates } from '@/lib/certificates';
 import { filterSubJobs, subJobState, summariseSubJobs, type SubJobFilter } from '@/lib/subJobs';
+import { isNonAccessJob, nonAccessReasonOf } from '@/lib/nonAccess';
 import type { JobDetailsTab } from './JobDetailsModal';
 
 interface SubJobPanelProps {
@@ -264,6 +265,7 @@ export const SubJobPanel = ({
                       <div onClick={(e) => e.stopPropagation()} className="flex items-center justify-center w-9 h-9 -ml-2 flex-shrink-0">{checkbox}</div>
                       <span className="font-mono text-[11px] font-bold text-primary flex-shrink-0" title={`#${door.jobNumber}`}>{shortNumber(door.jobNumber)}</span>
                       {door.isVariation && <span className="flex-shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">Variation</span>}
+                      {isNonAccessJob(door) && <span className="flex-shrink-0 rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white" title={nonAccessReasonOf(door) || 'Non-Access'}>Non Access</span>}
                       <span className={cn('min-w-0 flex-1 text-sm font-semibold truncate', state === 'done' ? 'text-muted-foreground' : 'text-foreground')}>
                         <HighlightText text={door.name} highlight={searchTerm || text} />
                       </span>
@@ -297,6 +299,7 @@ export const SubJobPanel = ({
                   <div className="min-w-0 flex items-baseline gap-2">
                     <span className="font-mono text-[10px] font-bold text-primary flex-shrink-0" title={`#${door.jobNumber}`}>{shortNumber(door.jobNumber)}</span>
                     {door.isVariation && <span className="flex-shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">Variation</span>}
+                    {isNonAccessJob(door) && <span className="flex-shrink-0 rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white" title={nonAccessReasonOf(door) || 'Non-Access'}>Non Access</span>}
                     <span className={cn('text-sm font-medium truncate flex-shrink-0 max-w-[45%]', state === 'done' ? 'text-muted-foreground' : 'text-foreground')}>
                       <HighlightText text={door.name} highlight={searchTerm || text} />
                     </span>

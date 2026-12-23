@@ -36,6 +36,7 @@ interface UpdateJobRequest {
     isCompletion?: boolean; // Flag to indicate this is a job completion/sign-off
     isOngoing?: boolean; // Flag to mark job as ongoing/unfinished
     ongoingReason?: string; // Why the job is ongoing
+    nonAccess?: { reason: string }; // Quick Non-Access log from team portal
   };
 }
 
@@ -265,7 +266,7 @@ Deno.serve(async (req) => {
     // Verify the job belongs to this team (either as team or team2)
     const { data: job, error: jobError } = await supabase
       .from("jobs")
-      .select("id, team, team2, work_items, attachments")
+      .select("id, team, team2, work_items, attachments, progress_notes")
       .eq("id", jobId)
       .maybeSingle();
 
@@ -334,6 +335,31 @@ Deno.serve(async (req) => {
         console.log('Notes translated successfully');
       }
       jobUpdates.progress_notes = notesToSave;
+    }
+
+    // Handle quick Non-Access log (flags job immediately for office / abortive cost claim)
+    if (updates.nonAccess) {
+      const rawReason = typeof updates.nonAccess.reason === "string" ? updates.nonAccess.reason.trim() : "";
+      if (rawReason.length < 3) {
+        return new Response(
+          JSON.stringify({ error: "Please enter a short description of why access could not be gained." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      let reasonToSave = rawReason.slice(0, 2000);
+      if (languagePreference && languagePreference !== 'en') {
+        reasonToSave = await translateToEnglish(reasonToSave, languagePreference);
+      }
+      jobUpdates.status = 'non_access';
+      jobUpdates.blocker_type = 'no_access';
+      jobUpdates.blocker_notes = reasonToSave;
+      jobUpdates.blocker_set_at = timestamp;
+      const when = new Date(timestamp).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' });
+      const nonAccessEntry = `--- NON ACCESS ---\nLogged by: ${canonicalTeamName}\nDate: ${when}\nReason: ${reasonToSave}`;
+      const baseNotes = (typeof jobUpdates.progress_notes === 'string'
+        ? jobUpdates.progress_notes
+        : (job.progress_notes || '')).trim();
+      jobUpdates.progress_notes = baseNotes ? `${baseNotes}\n\n${nonAccessEntry}` : nonAccessEntry;
     }
 
     // Handle work item updates - merge with existing work items

@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { getContractInfo } from '@/lib/contract';
+import { isNonAccessJob, nonAccessReasonOf } from '@/lib/nonAccess';
 import { Job, JOB_STATUS_OPTIONS } from '@/types/job';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -23,6 +24,8 @@ import {
   CalendarDays,
   Crown,
   Users,
+  ClipboardCheck,
+  DoorClosed,
   CalendarCheck,
   ChevronsUpDown,
   Minus,
@@ -682,6 +685,7 @@ export const TeamJobList = ({
                 (job as any).blockerType === 'awaiting_description' ? "bg-indigo-500" :
                 (job as any).blockerType === 'photos_and_description' ? "bg-violet-500" :
                 (job as any).blockerType === 'rework_required' ? "bg-red-500" :
+                (job as any).blockerType === 'no_access' ? "bg-rose-600" :
                 "bg-amber-500"
               )}>
                 {(job as any).blockerType === 'awaiting_photos' ? '📸 Photos Needed' :
@@ -689,6 +693,7 @@ export const TeamJobList = ({
                  (job as any).blockerType === 'photos_and_description' ? '📸📝 Photos & Desc Needed' :
                  (job as any).blockerType === 'rework_required' ? '🔄 Rework Required' :
                  (job as any).blockerType === 'awaiting_trade' ? '🔧 Trade Pending' :
+                 (job as any).blockerType === 'no_access' ? 'Non Access' :
                  '⚠️ Action Required'}
               </Badge>
             )}
@@ -698,6 +703,12 @@ export const TeamJobList = ({
           <h3 className="font-semibold text-[13px] text-foreground line-clamp-1 mb-1">
             {job.name}
           </h3>
+          {isNonAccessJob(job) && nonAccessReasonOf(job) && (
+            <p className="text-[11px] font-medium text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 rounded-md px-2 py-1 mb-1.5 flex items-start gap-1.5 line-clamp-2">
+              <DoorClosed className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+              <span>{nonAccessReasonOf(job)}</span>
+            </p>
+          )}
 
           {/* Row 3: Address & Phone — always visible */}
           <div className="flex items-center gap-3 text-[11px] text-muted-foreground mb-2">
@@ -921,6 +932,44 @@ export const TeamJobList = ({
             </TabsTrigger>
           </TabsList>
         </div>
+
+        {/* Prominent End of Day Report bar so operatives always see EOD immediately */}
+        {onOpenEod && (
+          <div className="px-3 pt-2.5">
+            <button
+              type="button"
+              onClick={onOpenEod}
+              data-testid="eod-banner-button"
+              className={cn(
+                "w-full flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-colors active:scale-[0.99]",
+                eodSent
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+                  : "border-primary/40 bg-primary/10 text-foreground hover:bg-primary/15"
+              )}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className={cn(
+                  "flex h-9 w-9 items-center justify-center rounded-lg flex-shrink-0",
+                  eodSent ? "bg-emerald-600 text-white" : "bg-primary text-primary-foreground"
+                )}>
+                  {eodSent ? <Check className="h-4 w-4" /> : <ClipboardCheck className="h-4 w-4" />}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold leading-tight">End of Day Report (EOD)</p>
+                  <p className="text-[11px] text-muted-foreground truncate">
+                    {eodSent ? "Sent today — tap to view or update" : "Tap to fill in and send today's EOD"}
+                  </p>
+                </div>
+              </div>
+              <span className={cn(
+                "rounded-full px-2.5 py-1 text-[11px] font-bold flex-shrink-0",
+                eodSent ? "bg-emerald-600 text-white" : "bg-primary text-primary-foreground"
+              )}>
+                {eodSent ? 'Sent' : 'Open EOD'}
+              </span>
+            </button>
+          </div>
+        )}
 
         {/* Team Workload Tab (Ops Manager only) */}
         {isOpsManager && (

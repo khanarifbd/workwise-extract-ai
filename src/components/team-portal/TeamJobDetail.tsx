@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Slider } from '@/components/ui/slider';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { ArrowLeft, MapPin, Phone, Calendar, Save, Camera, Upload, Loader2, CheckCircle2, Clock, FileText, ChevronDown, CheckSquare, AlertCircle, File, X, Image, Video, Square, CheckSquare2, Edit3, Check, Languages, AlertTriangle, Ban, Wrench, Award } from 'lucide-react';
+import { ArrowLeft, MapPin, Phone, Calendar, Save, Camera, Upload, Loader2, CheckCircle2, Clock, FileText, ChevronDown, CheckSquare, AlertCircle, File, X, Image, Video, Square, CheckSquare2, Edit3, Check, Languages, AlertTriangle, Ban, Wrench, Award, DoorClosed } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -22,6 +22,8 @@ import { useTeamAuth } from '@/hooks/useTeamAuth';
 import { SignOffConfirmationModal } from './SignOffConfirmationModal';
 import { useTranslation, SUPPORTED_LANGUAGES } from '@/hooks/useTranslation';
 import { useBatchUpload } from '@/hooks/useBatchUpload';
+import { MAX_PHOTO_BATCH, clampPhotoBatch, isNonAccessJob, nonAccessReasonOf, formatNonAccessNote } from '@/lib/nonAccess';
+import { NonAccessModal } from './NonAccessModal';
 import { AIWritingAssistant } from './AIWritingAssistant';
 import { VoiceDictation } from './VoiceDictation';
 import { RenderWithProgressor } from '@/lib/progressorMarkup';
@@ -74,6 +76,7 @@ export const TeamJobDetail = ({
   const [isCompleting, setIsCompleting] = useState(false);
   const [showSignOffModal, setShowSignOffModal] = useState(false);
   const [showAwaitingTradeModal, setShowAwaitingTradeModal] = useState(false);
+  const [showNonAccessModal, setShowNonAccessModal] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState(false);
@@ -148,7 +151,7 @@ export const TeamJobDetail = ({
   const photoBatchUpload = useBatchUpload({
     teamId,
     jobId: job.id,
-    maxConcurrent: 3,
+    maxConcurrent: 4,
     enableCompression: true,
     compressionQuality: 0.8,
     maxRetries: 3,
@@ -270,6 +273,10 @@ export const TeamJobDetail = ({
   };
   // Tiles for photos still on their way; finished ones move to the photo grid below
   const photoUploadTiles = photoBatchUpload.items.filter(item => uploadingPhotos || item.status !== 'complete');
+  const visiblePhotoUploadTiles = photoUploadTiles.slice(0, 12);
+  const hiddenPhotoUploadCount = Math.max(0, photoUploadTiles.length - visiblePhotoUploadTiles.length);
+  const isNonAccess = isNonAccessJob({ status, blockerType: job.blockerType });
+  const nonAccessReason = nonAccessReasonOf({ blockerNotes: job.blockerNotes, progressNotes: notes });
   // What the save step filed on the job, so saved photos stay on screen
   const savedAttachments = (saved: { attachments: unknown[] | null } | undefined) =>
     saved?.attachments ? { attachments: saved.attachments as Job['attachments'] } : {};
@@ -692,12 +699,12 @@ export const TeamJobDetail = ({
     }
   };
 
-  // Optimized batch photo upload - handles 60+ photos without freezing
+  // Optimized batch photo upload - supports up to 100 photos per batch without freezing
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    const fileArray = Array.from(files);
+    const { accepted: fileArray, skipped } = clampPhotoBatch(Array.from(files), MAX_PHOTO_BATCH);
     
     if (!isOnline) {
       toast({
@@ -714,7 +721,9 @@ export const TeamJobDetail = ({
     
     toast({
       title: 'Uploading Photos',
-      description: `Processing ${fileArray.length} photo(s) with auto-retry...`,
+      description: skipped > 0
+        ? `Uploading first ${fileArray.length} photos (max ${MAX_PHOTO_BATCH} per batch; ${skipped} skipped).`
+        : `Processing ${fileArray.length} photo(s) with auto-retry...`,
     });
 
     try {
@@ -730,6 +739,71 @@ export const TeamJobDetail = ({
     } finally {
       e.target.value = '';
     }
+  };
+
+  // Quick Non-Access log: flags job in Genie for abortive costs and returns to job list
+  const handleLogNonAccess = async (reason: string) => {
+    if (isOnline && hasPendingUploads) {
+      throw new Error('Wait for current uploads to finish before logging Non-Access.');
+    }
+
+    const uploadedPhotos = newPhotos.filter(p => !p.startsWith('data:'));
+    const uploadedVideos = newVideos.filter(v => !v.startsWith('data:'));
+    const uploadedDocs = newDocuments.filter(d => !d.url.startsWith('data:'));
+    const photoStagesForSave: Record<string, 'before' | 'after'> = {};
+    uploadedPhotos.forEach(url => {
+      photoStagesForSave[url] = photoStages[url] || photoStage;
+    });
+    const nowIso = new Date().toISOString();
+    const nextNotes = formatNonAccessNote(notes, teamName, reason, nowIso);
+
+    if (isOnline) {
+      const saved = await updateTeamJob(job.id, {
+        nonAccess: { reason },
+        photos: uploadedPhotos.length > 0 ? uploadedPhotos : undefined,
+        videos: uploadedVideos.length > 0 ? uploadedVideos : undefined,
+        documents: uploadedDocs.length > 0 ? uploadedDocs : undefined,
+        photoStages: uploadedPhotos.length > 0 ? photoStagesForSave : undefined,
+      });
+      onJobUpdate({
+        ...job,
+        ...savedAttachments(saved),
+        status: 'non_access',
+        blockerType: 'no_access',
+        blockerNotes: reason,
+        blockerSetAt: new Date(nowIso),
+        progressNotes: nextNotes,
+      });
+    } else {
+      await addToSyncQueue({
+        teamId,
+        actionType: 'progress_update',
+        payload: {
+          id: job.id,
+          status: 'non_access',
+          blocker_type: 'no_access',
+          blocker_notes: reason,
+          blocker_set_at: nowIso,
+          progress_notes: nextNotes,
+        },
+      });
+      onJobUpdate({
+        ...job,
+        status: 'non_access',
+        blockerType: 'no_access',
+        blockerNotes: reason,
+        blockerSetAt: new Date(nowIso),
+        progressNotes: nextNotes,
+      });
+    }
+
+    clearDraft(teamId, job.id);
+    setHasUnsavedChanges(false);
+    toast({
+      title: 'Non-Access Logged',
+      description: `Job #${job.jobNumber} flagged as Non-Access in the Genie.`,
+    });
+    onBack();
   };
 
   // Upload a single file with retry logic
@@ -1004,6 +1078,42 @@ export const TeamJobDetail = ({
 
       {/* Content - Mobile optimized */}
       <div className="p-3 sm:p-4 space-y-3 sm:space-y-4">
+        {/* Quick Non-Access bar so operatives can log and move straight to the next job */}
+        {!job.isCompleted && status !== 'complete' && (
+          <div className={cn(
+            "rounded-xl border p-3 flex items-center justify-between gap-3",
+            isNonAccess
+              ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800"
+              : "bg-card border-border"
+          )}>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <DoorClosed className="h-4 w-4 text-rose-600 dark:text-rose-400 flex-shrink-0" />
+                <span className="text-xs font-bold text-foreground">
+                  {isNonAccess ? 'Logged as Non-Access' : 'Cannot gain access?'}
+                </span>
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">
+                {isNonAccess && nonAccessReason
+                  ? nonAccessReason
+                  : 'Log Non-Access with a short reason and move straight on to your next job.'}
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant={isNonAccess ? 'outline' : 'destructive'}
+              onClick={() => setShowNonAccessModal(true)}
+              className={cn(
+                "h-10 px-3 text-xs font-semibold flex-shrink-0",
+                !isNonAccess && "bg-rose-600 hover:bg-rose-700 text-white"
+              )}
+            >
+              {isNonAccess ? 'Update' : 'Log Non-Access'}
+            </Button>
+          </div>
+        )}
+
         {/* V2: Action Card style sections */}
         {/* Job Details Card */}
         <Collapsible open={expandedSections.details}>
@@ -1487,7 +1597,7 @@ export const TeamJobDetail = ({
                       )}
                     </label>
                     
-                    {/* Gallery upload button - supports 60+ photos */}
+                    {/* Gallery upload button - supports up to 100 photos per batch */}
                     <label className="flex-1 flex flex-col items-center justify-center h-20 border-2 border-dashed rounded-lg cursor-pointer bg-muted/50 hover:bg-muted transition-colors">
                       <input
                         type="file"
@@ -1503,17 +1613,17 @@ export const TeamJobDetail = ({
                         <>
                           <Image className="h-5 w-5 text-muted-foreground mb-1" />
                           <span className="text-xs text-muted-foreground">
-                            Gallery
+                            Gallery (up to {MAX_PHOTO_BATCH})
                           </span>
                         </>
                       )}
                     </label>
                   </div>
 
-                  {/* Show batch upload thumbnails during upload */}
-                  {photoUploadTiles.length > 0 && (
+                  {/* Show up to 12 live upload thumbnails during upload to keep large batches smooth */}
+                  {visiblePhotoUploadTiles.length > 0 && (
                     <div className="grid grid-cols-4 gap-2 mb-2">
-                      {photoUploadTiles.map((item) => (
+                      {visiblePhotoUploadTiles.map((item) => (
                         <div key={item.id} className="relative aspect-square rounded-lg overflow-hidden bg-muted">
                           {item.thumbnailUrl && (
                             <img
@@ -1549,6 +1659,11 @@ export const TeamJobDetail = ({
                           )}
                         </div>
                       ))}
+                      {hiddenPhotoUploadCount > 0 && (
+                        <div className="col-span-4 text-center text-xs font-medium text-muted-foreground py-1">
+                          +{hiddenPhotoUploadCount} more photo{hiddenPhotoUploadCount === 1 ? '' : 's'} in this batch
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -2080,6 +2195,16 @@ export const TeamJobDetail = ({
           onJobUpdate({ ...job, status: 'awaiting_trade' as any, isOngoing: true, ongoingReason: `Complete – Awaiting Secondary Trade: ${trades.join(', ')}` });
           toast({ title: 'Sub-Tasks Created', description: `${trades.length} trade sub-task(s) created successfully.` });
         }}
+      />
+
+      <NonAccessModal
+        open={showNonAccessModal}
+        onOpenChange={setShowNonAccessModal}
+        jobNumber={job.jobNumber}
+        address={job.address}
+        initialReason={nonAccessReason}
+        pendingPhotosCount={newPhotos.filter(p => !p.startsWith('data:')).length}
+        onSubmit={handleLogNonAccess}
       />
     </div>
   );

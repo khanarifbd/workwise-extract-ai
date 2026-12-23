@@ -656,7 +656,7 @@ function JobEditSheet({ job, session, onClose, onSaved }: JobEditSheetProps) {
 
   const handlePickFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const arr = Array.from(files).slice(0, 20 - pendingPhotos.length);
+    const arr = Array.from(files).slice(0, Math.max(0, 100 - pendingPhotos.length));
     setPendingPhotos((prev) => [...prev, ...arr]);
     const urls = await Promise.all(arr.map((f) => fileToDataUrl(f)));
     setPreviews((prev) => [...prev, ...urls]);

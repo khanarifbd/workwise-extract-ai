@@ -1,5 +1,6 @@
 /* @refresh reset */
 import { inUploadOrder, nextSubJobNumber, subJobWordFor, withMainJobs } from '@/lib/subJobs';
+import { isNonAccessJob } from '@/lib/nonAccess';
 import { importJobList } from '@/lib/jobListImport';
 import { moveJobs, undoUpload, updateJobTeams, startNewUpload, type MoveTarget } from '@/lib/jobUploads';
 import { UploadHistoryDialog } from '@/components/UploadHistoryDialog';
@@ -1096,6 +1097,9 @@ const Index = () => {
         } else if (activeDatabaseTab === 'refer_back') {
           // Show only refer back jobs
           if (!job.referBack) return false;
+        } else if (activeDatabaseTab === 'non_access') {
+          // Show all jobs flagged as Non-Access (including sub-jobs) for abortive cost claims
+          if (!isNonAccessJob(job) || job.referBack) return false;
         } else {
           // In main "all" tab, exclude booked, completed, and refer back jobs
           if (job.bookedDate) return false;
@@ -1107,7 +1111,7 @@ const Index = () => {
 
       // Monthly folder filter - skip for completed and booked tabs
       // Booked tab uses the sidebar date picker for filtering, not monthly folders
-      if (activeMonthFolder && activeDatabaseTab !== 'completed' && activeDatabaseTab !== 'booked') {
+      if (activeMonthFolder && activeDatabaseTab !== 'completed' && activeDatabaseTab !== 'booked' && activeDatabaseTab !== 'non_access') {
         const date = job.dateIssued;
         if (!date || !isValid(date)) return false;
         const jobMonthKey = format(date, 'yyyy-MM');
@@ -1287,6 +1291,11 @@ const Index = () => {
   // Count refer back jobs for badge — exclude completed jobs (they belong in completed folder)
   const referBackJobsCount = useMemo(() => {
     return jobs.filter(j => j.referBack).length;
+  }, [jobs]);
+
+  // Count Non-Access jobs for badge (used to request abortive costs)
+  const nonAccessJobsCount = useMemo(() => {
+    return jobs.filter(j => isNonAccessJob(j) && !j.referBack).length;
   }, [jobs]);
 
   // Count "all" tab jobs (excluding booked, completed, refer back) for accurate denominator
@@ -1892,6 +1901,25 @@ const Index = () => {
               )}
             </button>
             <button
+              onClick={() => setActiveDatabaseTab('non_access')}
+              className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-colors flex items-center gap-2 ${
+                activeDatabaseTab === 'non_access'
+                  ? 'bg-rose-600 text-white'
+                  : 'bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-400 hover:bg-rose-200 dark:hover:bg-rose-900/60'
+              }`}
+            >
+              NON ACCESS
+              {nonAccessJobsCount > 0 && (
+                <span className={`px-1.5 py-0.5 text-xs font-bold rounded-full ${
+                  activeDatabaseTab === 'non_access'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-rose-600 text-white'
+                }`}>
+                  {nonAccessJobsCount}
+                </span>
+              )}
+            </button>
+            <button
               onClick={() => setActiveDatabaseTab('eod')}
               className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-colors flex items-center gap-2 ${
                 activeDatabaseTab === 'eod'
@@ -1919,12 +1947,14 @@ const Index = () => {
                     ? 'Completed Jobs'
                     : activeDatabaseTab === 'refer_back'
                       ? 'Refer Back to NPH'
-                      : isFanCategory 
-                        ? 'Fan Installations' 
-                        : 'Jobs Database'}
+                      : activeDatabaseTab === 'non_access'
+                        ? 'Non-Access Jobs (Abortive Costs)'
+                        : isFanCategory 
+                          ? 'Fan Installations' 
+                          : 'Jobs Database'}
               </h2>
               <p className="text-xs text-muted-foreground">
-                {displayedJobs.length} of {activeDatabaseTab === 'booked' ? bookedTabTotalCount : activeDatabaseTab === 'completed' ? completedJobsCount : activeDatabaseTab === 'refer_back' ? referBackJobsCount : allTabJobsCount} jobs
+                {displayedJobs.length} of {activeDatabaseTab === 'booked' ? bookedTabTotalCount : activeDatabaseTab === 'completed' ? completedJobsCount : activeDatabaseTab === 'refer_back' ? referBackJobsCount : activeDatabaseTab === 'non_access' ? nonAccessJobsCount : allTabJobsCount} jobs
                 {activeMonthFolder && (
                   <span className="ml-1">
                     • Showing {format(new Date(activeMonthFolder + '-01'), 'MMMM yyyy')}

@@ -13,8 +13,10 @@ import {
   Calendar as CalendarIcon,
   ChevronDown,
   Clock,
-  Undo2
+  Undo2,
+  DoorClosed
 } from 'lucide-react';
+import { isNonAccessJob, nonAccessReasonOf } from '@/lib/nonAccess';
 import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
@@ -356,6 +358,40 @@ export const JobDetailsModal = forwardRef<HTMLDivElement, JobDetailsModalProps>(
               </div>
 
               {/* Ongoing Toggle - Enhanced & Prominent */}
+              {isNonAccessJob(editedJob) && (
+                <div className="p-4 rounded-xl border-2 border-rose-500 bg-rose-50 dark:bg-rose-950/40 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 font-bold text-sm">
+                      <DoorClosed className="w-4 h-4 flex-shrink-0" />
+                      <span>Flagged as Non-Access (Abortive Cost)</span>
+                    </div>
+                    <p className="text-sm text-foreground whitespace-pre-wrap">
+                      {nonAccessReasonOf(editedJob) || 'No supporting description recorded.'}
+                    </p>
+                    {editedJob.blockerSetAt && (
+                      <p className="text-xs text-muted-foreground">
+                        Logged {editedJob.blockerSetAt.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}
+                      </p>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="border-rose-400 text-rose-700 dark:text-rose-300 flex-shrink-0"
+                    onClick={() => setEditedJob({
+                      ...editedJob,
+                      status: editedJob.status === 'non_access' ? 'pending' : editedJob.status,
+                      blockerType: editedJob.blockerType === 'no_access' ? null : editedJob.blockerType,
+                      blockerNotes: '',
+                      blockerSetAt: null,
+                    })}
+                  >
+                    Clear Non-Access
+                  </Button>
+                </div>
+              )}
+
               <div 
                 className={cn(
                   "p-4 rounded-xl border-2 transition-all",

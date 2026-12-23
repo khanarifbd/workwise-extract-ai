@@ -1,6 +1,9 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { compressImages, formatBytes, calculateSavings } from '@/lib/imageCompression';
 import { uploadFileToStorage, DEFAULT_STORAGE_UPLOAD_TIMEOUT_MS } from '@/lib/storageUpload';
+import { MAX_PHOTO_BATCH, clampPhotoBatch } from '@/lib/nonAccess';
+
+export { MAX_PHOTO_BATCH };
 
 interface UploadItem {
   id: string;
@@ -134,54 +137,17 @@ export const useBatchUpload = ({
   ): Promise<string[]> => {
     if (files.length === 0) return [];
 
+    const { accepted: batchFiles } = clampPhotoBatch(files, MAX_PHOTO_BATCH);
+
     setIsUploading(true);
     setIsCancelled(false);
     cancelledRef.current = false;
     setCompressionStats(null);
 
-    let filesToUpload = files;
-
-    // Compress images if enabled
-    if (enableCompression && subfolder === 'photos') {
-      setIsCompressing(true);
-
-      const compressingItems: UploadItem[] = files.map((file, index) => ({
-        id: `upload-${Date.now()}-${index}`,
-        file,
-        status: 'compressing' as const,
-        progress: 0,
-        thumbnailUrl: URL.createObjectURL(file),
-        retryCount: 0,
-      }));
-      setItems(compressingItems);
-
-      try {
-        const originalFiles = [...files];
-        filesToUpload = await compressImages(
-          files,
-          { quality: compressionQuality, maxWidth: 1920, maxHeight: 1920 },
-          2,
-          (completed, total) => {
-            const progress = Math.round((completed / total) * 30);
-            setOverallProgress(progress);
-          }
-        );
-
-        const savings = calculateSavings(originalFiles, filesToUpload);
-        setCompressionStats({ saved: savings.savedBytes, percent: savings.savedPercent });
-        onCompressionComplete?.(savings.savedBytes, savings.savedPercent);
-        console.log(`Compression complete: ${formatBytes(savings.savedBytes)} saved (${savings.savedPercent.toFixed(0)}%)`);
-      } catch (error) {
-        console.error('Compression error, continuing with originals:', error);
-        filesToUpload = files;
-      }
-
-      setIsCompressing(false);
-    }
-
-    // Create upload items
-    const uploadItems: UploadItem[] = filesToUpload.map((file, index) => ({
-      id: `upload-${Date.now()}-${index}`,
+    const shouldCompress = enableCompression && subfolder === 'photos';
+    const batchStamp = Date.now();
+    const uploadItems: UploadItem[] = batchFiles.map((file, index) => ({
+      id: `upload-${batchStamp}-${index}`,
       file,
       status: 'pending' as const,
       progress: 0,
@@ -189,9 +155,13 @@ export const useBatchUpload = ({
       retryCount: 0,
     }));
 
-    // The pictures shown while compressing are replaced by the ones to upload
+    // Free any previous pending thumbnails (uploaded ones live in previewsRef)
     setItems(prev => {
-      prev.forEach(item => { if (item.thumbnailUrl?.startsWith('blob:')) URL.revokeObjectURL(item.thumbnailUrl); });
+      prev.forEach(item => {
+        if (item.status !== 'complete' && item.thumbnailUrl?.startsWith('blob:')) {
+          URL.revokeObjectURL(item.thumbnailUrl);
+        }
+      });
       return uploadItems;
     });
 
@@ -205,39 +175,72 @@ export const useBatchUpload = ({
     const results: string[] = [];
     const failedItems: UploadItem[] = [];
     let completedCount = 0;
+    let totalOriginalBytes = 0;
+    let totalCompressedBytes = 0;
     const totalCount = uploadItems.length;
 
-    // Process in chunks
-    const chunkSize = maxConcurrent;
+    // Stream-compress and upload in rolling chunks so batches up to 100 photos
+    // stay within mobile memory limits instead of compressing all 100 up front.
+    const chunkSize = Math.max(1, maxConcurrent);
 
     for (let i = 0; i < uploadItems.length; i += chunkSize) {
       if (cancelledRef.current) break;
 
       const chunk = uploadItems.slice(i, i + chunkSize);
+      let readyChunk = chunk;
+
+      if (shouldCompress) {
+        setIsCompressing(true);
+        chunk.forEach(item => updateItem(item.id, { status: 'compressing', progress: 5 }));
+        try {
+          const originals = chunk.map(item => item.file);
+          const compressed = await compressImages(
+            originals,
+            { quality: compressionQuality, maxWidth: 1920, maxHeight: 1920 },
+            2
+          );
+          const savings = calculateSavings(originals, compressed);
+          totalOriginalBytes += savings.originalSize;
+          totalCompressedBytes += savings.compressedSize;
+          readyChunk = chunk.map((item, idx) => ({ ...item, file: compressed[idx] ?? item.file }));
+        } catch (error) {
+          console.error('Compression error on chunk, continuing with originals:', error);
+          readyChunk = chunk;
+        }
+        setIsCompressing(false);
+      }
+
+      if (cancelledRef.current) break;
 
       const chunkResults = await Promise.allSettled(
-        chunk.map(item => uploadFileWithRetry(item, subfolder, updateItem))
+        readyChunk.map(item => uploadFileWithRetry(item, subfolder, updateItem))
       );
 
       chunkResults.forEach((result, idx) => {
         if (result.status === 'fulfilled' && result.value) {
           results.push(result.value);
         } else {
-          failedItems.push(chunk[idx]);
+          failedItems.push(readyChunk[idx]);
         }
         completedCount++;
       });
 
-      const uploadProgress = enableCompression
-        ? 30 + Math.round((completedCount / totalCount) * 70)
-        : Math.round((completedCount / totalCount) * 100);
+      const uploadProgress = Math.round((completedCount / totalCount) * 100);
       setOverallProgress(uploadProgress);
       onProgress?.(uploadProgress, completedCount, totalCount);
 
       // Small delay between chunks to prevent overwhelming mobile
       if (i + chunkSize < uploadItems.length) {
-        await new Promise(resolve => setTimeout(resolve, 150));
+        await new Promise(resolve => setTimeout(resolve, 100));
       }
+    }
+
+    if (shouldCompress && totalOriginalBytes > 0) {
+      const savedBytes = Math.max(0, totalOriginalBytes - totalCompressedBytes);
+      const savedPercent = (savedBytes / totalOriginalBytes) * 100;
+      setCompressionStats({ saved: savedBytes, percent: savedPercent });
+      onCompressionComplete?.(savedBytes, savedPercent);
+      console.log(`Compression complete: ${formatBytes(savedBytes)} saved (${savedPercent.toFixed(0)}%)`);
     }
 
     setIsUploading(false);

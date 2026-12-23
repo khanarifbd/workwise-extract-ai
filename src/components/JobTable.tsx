@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, forwardRef, useCallback, Fragment } from 'react';
 import { BulkTeamAssignModal } from './BulkTeamAssignModal';
+import { isNonAccessJob, nonAccessReasonOf } from '@/lib/nonAccess';
 import { Job, JobStatus, FanInfo, RoofingInfo, FlooringInfo, FireDoorInfo, Team } from '@/types/job';
 import { InsulationInfo } from '@/types/insulation';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,7 @@ import {
   Wrench,
   StickyNote,
   ChevronRight,
+  DoorClosed,
   ChevronLeft,
   ChevronDown,
   CornerDownRight,
@@ -1206,6 +1208,15 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
                               DUP
                             </Badge>
                           )}
+                          {isNonAccessJob(job) && (
+                            <Badge
+                              className="bg-rose-600 text-white font-bold text-xs flex items-center gap-1"
+                              title={nonAccessReasonOf(job) || 'Non-Access logged by team'}
+                            >
+                              <DoorClosed className="w-3 h-3" />
+                              NON ACCESS
+                            </Badge>
+                          )}
                           {isTradeBookedJob && tradeInfo && (
                             <Badge className="bg-violet-600 text-white font-bold text-[10px] flex items-center gap-0.5">
                               <Wrench className="w-2.5 h-2.5" />
@@ -1244,7 +1255,18 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
                         <CornerDownRight className="w-3.5 h-3.5 absolute left-0 top-0.5 text-amber-700" aria-label={subJobLabelTitle} />
                       )}
                       {!showExtraColumns && (
-                        <span className="font-mono text-[10px] font-bold text-primary">#{job.jobNumber}</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono text-[10px] font-bold text-primary">#{job.jobNumber}</span>
+                          {isNonAccessJob(job) && (
+                            <Badge
+                              className="bg-rose-600 text-white font-bold text-[10px] px-1.5 py-0 h-[18px] flex items-center gap-1"
+                              title={nonAccessReasonOf(job) || 'Non-Access logged by team'}
+                            >
+                              <DoorClosed className="w-2.5 h-2.5" />
+                              NON ACCESS
+                            </Badge>
+                          )}
+                        </div>
                       )}
                       <p className="font-medium text-foreground text-sm">
                         <HighlightText text={job.name} highlight={searchTerm || ''} />
@@ -1255,6 +1277,11 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
                           <HighlightText text={job.address} highlight={searchTerm || ''} />
                         </span>
                       </div>
+                      {isNonAccessJob(job) && nonAccessReasonOf(job) && (
+                        <p className="text-[11px] font-medium text-rose-700 dark:text-rose-400 truncate max-w-[220px]" title={nonAccessReasonOf(job)}>
+                          Non-Access: {nonAccessReasonOf(job)}
+                        </p>
+                      )}
                       {!isSubJobRow && (rowSubJobs.length > 0 || (allowSubJobs && !readOnly && onAddSubJob)) && (
                         <div className="flex items-center gap-1 pt-1 flex-wrap" onClick={(e) => e.stopPropagation()}>
                           {rowSubJobs.length > 0 && (

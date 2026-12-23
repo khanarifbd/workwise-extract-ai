@@ -166,6 +166,7 @@ export const useTeamAuth = () => {
       workItemUpdates?: Record<string, { isConfirmed?: boolean; hasModification?: boolean; variation?: string }>;
       isOngoing?: boolean;
       ongoingReason?: string;
+      nonAccess?: { reason: string };
       isCompletion?: boolean;
     }
   ) => {
