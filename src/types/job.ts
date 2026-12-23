@@ -143,6 +143,7 @@ export interface Job {
   contract?: string | null; // client contract the job belongs to (nph / basildon)
   categoryId?: string | null; // Genie category (DM Jobs, A & A, Fans, etc.)
   parentJobId?: string | null; // set on a sub-job: the job it sits under
+  isVariation?: boolean; // extra work a team added from the phone, filed under its main job
   uploadBatchId?: string | null; // the upload this job came from (to undo or move it)
   listPosition?: number | null; // its place in the uploaded list
 }

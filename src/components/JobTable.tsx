@@ -1092,6 +1092,8 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
               const isCompleted = job.status === 'complete' || job.isCompleted || job.progress === 100;
               const isDuplicate = duplicateJobIds.has(job.id);
               const rowSubJobs = subJobsOf.get(job.id) || [];
+              // A job whose only sub-jobs are variations from the phone calls them variations
+              const rowSubJobLabel = rowSubJobs.length > 0 && rowSubJobs.every(j => j.isVariation) ? 'variation' : subJobLabel;
               // only reached when the main job is not in this list (a tab or filter hid it)
               const isSubJobRow = !!job.parentJobId;
               const isParentOpen = isSearching || expandedParents.has(job.id);
@@ -1263,7 +1265,7 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
                               className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-amber-600/40 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50"
                             >
                               {isParentOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-                              {rowSubJobs.length} {subJobLabel}{rowSubJobs.length === 1 ? '' : 's'}
+                              {rowSubJobs.length} {rowSubJobLabel}{rowSubJobs.length === 1 ? '' : 's'}
                               <span className="font-normal opacity-80">
                                 · {summariseSubJobs(rowSubJobs).done} done
                               </span>
@@ -1958,7 +1960,7 @@ export const JobTable = forwardRef<HTMLDivElement, JobTableProps>(({ jobs, onUpd
                       <SubJobPanel
                         parent={job}
                         subJobs={rowSubJobs}
-                        label={subJobLabel}
+                        label={rowSubJobLabel}
                         readOnly={readOnly}
                         searchTerm={searchTerm}
                         selectedIds={selectedJobs}

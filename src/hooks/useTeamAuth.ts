@@ -198,8 +198,30 @@ export const useTeamAuth = () => {
       });
     }
 
-    return true;
+    return { attachments: Array.isArray(data.attachments) ? (data.attachments as unknown[]) : null };
   }, [session, persistSession]);
+
+  // A team adds a variation (extra work) to one of its jobs; returns the new job row
+  const createTeamVariation = useCallback(async (jobId: string, title: string, details: string) => {
+    if (!session) {
+      throw new Error('Not authenticated');
+    }
+
+    const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/create-team-variation`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+      },
+      body: JSON.stringify({ teamId: session.teamId, jobId, title, details }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.success || !data.job) {
+      throw new Error(data?.error || 'Could not add the variation. Please try again.');
+    }
+    return data.job as Record<string, unknown>;
+  }, [session]);
 
   // Function to update language preference
   const updateLanguagePreference = useCallback(async (languagePreference: string): Promise<boolean> => {
@@ -259,6 +281,7 @@ export const useTeamAuth = () => {
     logout,
     fetchTeamJobs,
     updateTeamJob,
+    createTeamVariation,
     updateLanguagePreference,
     removeJobFromTeam,
   };

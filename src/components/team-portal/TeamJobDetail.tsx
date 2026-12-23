@@ -27,6 +27,8 @@ import { VoiceDictation } from './VoiceDictation';
 import { RenderWithProgressor } from '@/lib/progressorMarkup';
 import { uploadFileToStorage, DEFAULT_STORAGE_UPLOAD_TIMEOUT_MS } from '@/lib/storageUpload';
 import { getAttachmentDisplayUrl, useJobAttachmentDisplayUrls } from '@/lib/attachmentUrls';
+import { mapDatabaseJobToJob } from '@/lib/api';
+import { TeamVariations } from './TeamVariations';
 
 interface TeamJobDetailProps {
   job: Job;
@@ -36,6 +38,12 @@ interface TeamJobDetailProps {
   onBack: () => void;
   onJobUpdate: (job: Job) => void;
   isOnline: boolean;
+  /** Every job on the team's list (to show this job's variations). */
+  allJobs?: Job[];
+  /** Open another job from this screen (a variation). */
+  onOpenJob?: (job: Job) => void;
+  /** A variation was added: put it on the team's list. */
+  onJobAdded?: (job: Job) => void;
 }
 
 export const TeamJobDetail = ({
@@ -46,6 +54,9 @@ export const TeamJobDetail = ({
   onBack,
   onJobUpdate,
   isOnline,
+  allJobs = [],
+  onOpenJob,
+  onJobAdded,
 }: TeamJobDetailProps) => {
   // Translation hook
   const { translateToUserLanguage, translateToEnglish, isTranslating } = useTranslation(languagePreference);
@@ -128,7 +139,7 @@ export const TeamJobDetail = ({
   
   const { addToSyncQueue, saveDraft, getDraft, clearDraft } = useOfflineStorage();
   const { toast } = useToast();
-  const { updateTeamJob } = useTeamAuth();
+  const { updateTeamJob, createTeamVariation } = useTeamAuth();
   
   // Batch upload hooks for photos and videos with compression
   const [compressionSaved, setCompressionSaved] = useState<string | null>(null);
@@ -242,6 +253,26 @@ export const TeamJobDetail = ({
       setUploadingFiles(false);
     },
   });
+
+  // Files uploaded but not yet saved: storage is private, so they are shown
+  // through the picture still on the phone, or a short-lived signed link.
+  const newUploadRefs = useMemo(
+    () => [...newPhotos, ...newVideos, ...newDocuments.map(d => d.url)]
+      .filter(url => !url.startsWith('data:') && !url.startsWith('blob:'))
+      .map(url => ({ url })),
+    [newPhotos, newVideos, newDocuments],
+  );
+  const newUploadDisplayUrls = useJobAttachmentDisplayUrls(newUploadRefs, attachmentUrlContext);
+  const showNewUpload = (url: string): string | undefined => {
+    if (url.startsWith('data:') || url.startsWith('blob:')) return url;
+    const signed = newUploadDisplayUrls[url];
+    return photoBatchUpload.previewFor(url) || videoBatchUpload.previewFor(url) || (signed && signed !== url ? signed : undefined);
+  };
+  // Tiles for photos still on their way; finished ones move to the photo grid below
+  const photoUploadTiles = photoBatchUpload.items.filter(item => uploadingPhotos || item.status !== 'complete');
+  // What the save step filed on the job, so saved photos stay on screen
+  const savedAttachments = (saved: { attachments: unknown[] | null } | undefined) =>
+    saved?.attachments ? { attachments: saved.attachments as Job['attachments'] } : {};
 
   const hasPendingUploads = uploadingPhotos || uploadingFiles || uploadingVideos;
   const hasFailedPhotoUploads = photoBatchUpload.failedCount > 0;
@@ -414,7 +445,7 @@ export const TeamJobDetail = ({
 
       if (isOnline) {
         // Use secure edge function - transfers data to main job record
-        await updateTeamJob(job.id, updates);
+        const saved = await updateTeamJob(job.id, updates);
 
         await clearDraft(job.id, teamName);
         
@@ -434,6 +465,7 @@ export const TeamJobDetail = ({
         
         onJobUpdate({
           ...job,
+          ...savedAttachments(saved),
           progress,
           progressNotes: notes,
           status,
@@ -582,7 +614,7 @@ export const TeamJobDetail = ({
 
       if (isOnline) {
         // Use secure edge function for completion - transfers ALL data
-        await updateTeamJob(job.id, signOffData);
+        const saved = await updateTeamJob(job.id, signOffData);
 
         await clearDraft(job.id, teamName);
         
@@ -602,6 +634,7 @@ export const TeamJobDetail = ({
         
         onJobUpdate({
           ...job,
+          ...savedAttachments(saved),
           progress: 100,
           progressNotes: notes,
           status: 'complete',
@@ -901,6 +934,9 @@ export const TeamJobDetail = ({
                 <Badge className="text-[10px] font-mono bg-white/15 text-white border-0 rounded-full px-2">
                   #{job.jobNumber}
                 </Badge>
+                {job.isVariation && (
+                  <Badge className="text-[10px] bg-white text-primary border-0 rounded-full px-2 font-bold">Variation</Badge>
+                )}
                 {languagePreference !== 'en' && (
                   <Badge className="text-[10px] bg-white/15 text-white border-0 rounded-full px-2 flex items-center gap-1">
                     <Languages className="h-2.5 w-2.5" />
@@ -1475,9 +1511,9 @@ export const TeamJobDetail = ({
                   </div>
 
                   {/* Show batch upload thumbnails during upload */}
-                  {photoBatchUpload.items.length > 0 && (
+                  {photoUploadTiles.length > 0 && (
                     <div className="grid grid-cols-4 gap-2 mb-2">
-                      {photoBatchUpload.items.map((item) => (
+                      {photoUploadTiles.map((item) => (
                         <div key={item.id} className="relative aspect-square rounded-lg overflow-hidden bg-muted">
                           {item.thumbnailUrl && (
                             <img
@@ -1559,7 +1595,7 @@ export const TeamJobDetail = ({
                         return (
                           <div key={index} className="relative aspect-square rounded-lg overflow-hidden bg-muted group">
                             <img
-                              src={photo}
+                              src={isExisting ? photo : showNewUpload(photo)}
                               alt={`${isExisting ? 'Saved' : 'New'} photo ${index + 1}`}
                               className="w-full h-full object-cover"
                             />
@@ -1577,7 +1613,8 @@ export const TeamJobDetail = ({
                               <button
                                 type="button"
                                 onClick={() => removePhoto(newIndex)}
-                                className="absolute top-1 right-1 p-1 bg-destructive rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                                aria-label="Remove"
+                                className="absolute top-1 right-1 flex h-7 w-7 items-center justify-center bg-destructive rounded-full shadow"
                               >
                                 <X className="h-3 w-3 text-destructive-foreground" />
                               </button>
@@ -1738,7 +1775,7 @@ export const TeamJobDetail = ({
                         return (
                           <div key={index} className="relative aspect-video rounded-lg overflow-hidden bg-muted group">
                             <video
-                              src={video}
+                              src={isExisting ? video : showNewUpload(video)}
                               className="w-full h-full object-cover"
                               controls
                             />
@@ -1751,7 +1788,8 @@ export const TeamJobDetail = ({
                               <button
                                 type="button"
                                 onClick={() => removeVideo(newIndex)}
-                                className="absolute top-1 right-1 p-1 bg-destructive rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                                aria-label="Remove"
+                                className="absolute top-1 right-1 flex h-7 w-7 items-center justify-center bg-destructive rounded-full shadow"
                               >
                                 <X className="h-3 w-3 text-destructive-foreground" />
                               </button>
@@ -1839,7 +1877,7 @@ export const TeamJobDetail = ({
                         return (
                           <div key={index} className="relative group">
                             <a 
-                              href={!isUploading ? doc.url : undefined} 
+                              href={!isUploading ? (isExisting ? doc.url : showNewUpload(doc.url)) : undefined} 
                               target="_blank" 
                               rel="noopener noreferrer"
                               className={`block p-3 bg-muted/50 rounded-lg border border-border hover:border-primary/50 hover:bg-muted transition-all ${isUploading ? 'pointer-events-none' : ''}`}
@@ -1848,7 +1886,7 @@ export const TeamJobDetail = ({
                               <div className={`flex items-center justify-center h-16 mb-2 rounded bg-background/50 ${isUploading ? 'opacity-60' : ''}`}>
                                 {isImage && !doc.url.startsWith('data:') ? (
                                   <img 
-                                    src={doc.url} 
+                                    src={isExisting ? doc.url : showNewUpload(doc.url)} 
                                     alt={doc.name} 
                                     className="h-full w-full object-contain rounded"
                                   />
@@ -1912,7 +1950,8 @@ export const TeamJobDetail = ({
                               <button
                                 type="button"
                                 onClick={() => removeDocument(newIndex)}
-                                className="absolute top-1 right-1 p-1 bg-destructive rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                                aria-label="Remove"
+                                className="absolute top-1 right-1 flex h-7 w-7 items-center justify-center bg-destructive rounded-full shadow"
                               >
                                 <X className="h-3 w-3 text-destructive-foreground" />
                               </button>
@@ -1927,6 +1966,19 @@ export const TeamJobDetail = ({
             </CollapsibleContent>
           </Card>
         </Collapsible>
+
+        {/* Variations: extra work the team adds as its own job */}
+        <TeamVariations
+          job={job}
+          allJobs={allJobs}
+          isOnline={isOnline}
+          onOpenJob={(variation) => onOpenJob?.(variation)}
+          onCreate={async (title, details) => {
+            const created = mapDatabaseJobToJob((await createTeamVariation(job.id, title, details)) as any);
+            onJobAdded?.(created);
+            return created;
+          }}
+        />
 
         {/* Complete Job Button - Always visible when job not complete */}
         {canSignOff && (

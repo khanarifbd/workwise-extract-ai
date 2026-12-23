@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { compressImages, formatBytes, calculateSavings } from '@/lib/imageCompression';
 import { uploadFileToStorage, DEFAULT_STORAGE_UPLOAD_TIMEOUT_MS } from '@/lib/storageUpload';
 
@@ -61,6 +61,15 @@ export const useBatchUpload = ({
   const [overallProgress, setOverallProgress] = useState(0);
   const [compressionStats, setCompressionStats] = useState<{ saved: number; percent: number } | null>(null);
   const cancelledRef = useRef(false);
+  // Uploaded URL -> the picture still held on the phone. The bucket is private,
+  // so the stored URL cannot be shown directly; this preview is shown instead.
+  const previewsRef = useRef(new Map<string, string>());
+  const [, setPreviewVersion] = useState(0);
+  useEffect(() => () => {
+    previewsRef.current.forEach((blobUrl) => URL.revokeObjectURL(blobUrl));
+    previewsRef.current.clear();
+  }, []);
+  const previewFor = useCallback((url: string): string | undefined => previewsRef.current.get(url), []);
 
   /** Upload a single file with retries */
   const uploadFileWithRetry = useCallback(async (
@@ -96,12 +105,13 @@ export const useBatchUpload = ({
           timeoutMs: UPLOAD_TIMEOUT_MS,
         });
 
-        // Revoke thumbnail blob URL to free memory
+        // Keep the on-phone picture as the preview of the uploaded file
         if (item.thumbnailUrl?.startsWith('blob:')) {
-          URL.revokeObjectURL(item.thumbnailUrl);
+          previewsRef.current.set(url, item.thumbnailUrl);
+          setPreviewVersion((v) => v + 1);
         }
 
-        updateItem(item.id, { status: 'complete', progress: 100, url, thumbnailUrl: url, error: undefined });
+        updateItem(item.id, { status: 'complete', progress: 100, url, error: undefined });
         return url;
       } catch (err: any) {
         const errorMsg = err?.message || 'Upload failed';
@@ -179,7 +189,11 @@ export const useBatchUpload = ({
       retryCount: 0,
     }));
 
-    setItems(uploadItems);
+    // The pictures shown while compressing are replaced by the ones to upload
+    setItems(prev => {
+      prev.forEach(item => { if (item.thumbnailUrl?.startsWith('blob:')) URL.revokeObjectURL(item.thumbnailUrl); });
+      return uploadItems;
+    });
 
     // Mutable state tracker for item updates (avoids stale closures)
     const itemStateMap = new Map<string, Partial<UploadItem>>();
@@ -238,12 +252,8 @@ export const useBatchUpload = ({
       onComplete?.(results);
     }
 
-    // Clean up remaining blob URLs
-    uploadItems.forEach(item => {
-      if (item.thumbnailUrl?.startsWith('blob:')) {
-        URL.revokeObjectURL(item.thumbnailUrl);
-      }
-    });
+    // Pictures that never uploaded are still needed for "Retry failed"; the
+    // previews of uploaded ones are freed when the screen closes.
 
     return results;
   }, [maxConcurrent, uploadFileWithRetry, enableCompression, compressionQuality, maxRetries, onProgress, onCompressionComplete, onComplete, onError]);
@@ -330,8 +340,9 @@ export const useBatchUpload = ({
 
   /** Reset state */
   const reset = useCallback(() => {
+    const kept = new Set(previewsRef.current.values());
     items.forEach(item => {
-      if (item.thumbnailUrl?.startsWith('blob:')) {
+      if (item.thumbnailUrl?.startsWith('blob:') && !kept.has(item.thumbnailUrl)) {
         URL.revokeObjectURL(item.thumbnailUrl);
       }
     });
@@ -356,5 +367,6 @@ export const useBatchUpload = ({
     cancelUploads,
     retryFailed,
     reset,
+    previewFor,
   };
 };

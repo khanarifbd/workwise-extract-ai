@@ -864,6 +864,7 @@ export function mapDatabaseJobToJob(dbJob: any): Job {
     blockerChaseDate: dbJob.blocker_chase_date ? new Date(dbJob.blocker_chase_date) : null,
     categoryId: dbJob.category_id || null,
     parentJobId: dbJob.parent_job_id || null,
+    isVariation: (dbJob as any).is_variation === true,
     uploadBatchId: dbJob.upload_batch_id || null,
     listPosition: dbJob.list_position ?? null,
     contract: (dbJob as any).contract || 'nph',

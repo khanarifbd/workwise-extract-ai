@@ -829,6 +829,7 @@ export type Database = {
           is_completed: boolean | null
           is_flexible_booking: boolean
           is_ongoing: boolean
+          is_variation: boolean
           job_number: string
           linked_fan_job_id: string | null
           linked_fire_door_job_id: string | null
@@ -888,6 +889,7 @@ export type Database = {
           is_completed?: boolean | null
           is_flexible_booking?: boolean
           is_ongoing?: boolean
+          is_variation?: boolean
           job_number: string
           linked_fan_job_id?: string | null
           linked_fire_door_job_id?: string | null
@@ -946,6 +948,7 @@ export type Database = {
           is_completed?: boolean | null
           is_flexible_booking?: boolean
           is_ongoing?: boolean
+          is_variation?: boolean
           job_number?: string
           linked_fan_job_id?: string | null
           linked_fire_door_job_id?: string | null

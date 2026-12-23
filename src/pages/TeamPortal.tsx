@@ -787,7 +787,11 @@ const TeamPortal = () => {
       
       {selectedJob ? (
         <TeamJobDetail
+          key={selectedJob.id}
           job={selectedJob}
+          allJobs={jobs}
+          onOpenJob={(next) => { setSelectedJob(next); window.scrollTo({ top: 0 }); }}
+          onJobAdded={(added) => setJobs(prev => (prev.some(j => j.id === added.id) ? prev : [...prev, added]))}
           teamId={session!.teamId}
           teamName={session!.teamName}
           languagePreference={session!.languagePreference || 'en'}

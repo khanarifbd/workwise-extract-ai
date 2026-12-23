@@ -128,13 +128,24 @@ export function withMainJobs<T extends Row>(matched: T[], all: T[], includeAllSu
 }
 
 /** The main job's number, read from a sub-job number such as `BAS-1001-S07`. */
-export const mainJobNumberOf = (subJobNumber: string): string => subJobNumber.replace(/-S\d+$/i, '');
+export const mainJobNumberOf = (subJobNumber: string): string => subJobNumber.replace(/-[SV]\d+$/i, '');
 
 /** The short part of a sub-job number: `S07` for `BAS-1001-S07`. */
 export const shortSubJobNumber = (subJobNumber: string): string => {
-  const match = subJobNumber.match(/-(S\d+)$/i);
+  const match = subJobNumber.match(/-([SV]\d+)$/i);
   return match ? match[1].toUpperCase() : subJobNumber;
 };
+
+/**
+ * The variations (extra work a team added from the phone) that belong with a
+ * job: those filed under the same main job, leaving out the job itself.
+ */
+export function variationsOf<T extends Row & { isVariation?: boolean | null }>(job: T, all: T[]): T[] {
+  const mainId = job.parentJobId || job.id;
+  return all
+    .filter((j) => j.isVariation && j.id !== job.id && j.parentJobId === mainId)
+    .sort((a, b) => naturalCompare(a.jobNumber, b.jobNumber));
+}
 
 export type PhoneListItem<T> =
   | { kind: 'job'; job: T }

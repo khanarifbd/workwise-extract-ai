@@ -1,0 +1,2 @@
+ALTER TABLE public.jobs ADD COLUMN IF NOT EXISTS is_variation boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN public.jobs.is_variation IS 'True for extra work a team added from the phone app; it sits under its main job like a sub-job, numbered <main>-V01.';

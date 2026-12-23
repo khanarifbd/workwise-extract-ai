@@ -630,6 +630,9 @@ export const TeamJobList = ({
             <span className="font-mono text-[11px] font-bold text-muted-foreground">
               #{job.jobNumber}
             </span>
+            {job.isVariation && (
+              <span className="text-[10px] font-bold px-1.5 h-[18px] inline-flex items-center rounded-full bg-amber-500 text-white">Variation</span>
+            )}
             {job.contract && (
               <span
                 className={cn(

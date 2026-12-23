@@ -47,7 +47,8 @@ interface RateLimitEntry {
 }
 
 const rateLimitStore = new Map<string, RateLimitEntry>();
-const RATE_LIMIT_MAX_REQUESTS = 50; // 50 updates per team per hour
+// A team working through an address with 30 doors saves several times per door
+const RATE_LIMIT_MAX_REQUESTS = 600; // updates per team per hour
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
 function checkRateLimit(teamId: string): { allowed: boolean; remaining: number; resetAt: number } {
@@ -683,6 +684,8 @@ Deno.serve(async (req) => {
         success: true,
         teamName: canonicalTeamName,
         message: updates.isCompletion ? 'Job signed off and all data transferred' : 'Job updated successfully',
+        // Everything now filed on the job, so the phone can keep showing it
+        attachments: mergedAttachments ?? existingAttachments,
         summary: {
           workItemsUpdated: updates.workItemUpdates ? Object.keys(updates.workItemUpdates).length : 0,
           photosAdded: newAttachments.filter(a => a.type === 'image').length,

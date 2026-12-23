@@ -126,3 +126,6 @@ verify_jwt = false
 
 [functions.parse-sub-job-list]
 verify_jwt = true
+
+[functions.create-team-variation]
+verify_jwt = false
